@@ -1,4 +1,4 @@
-# Warp.yaml endurecido (fork de William)
+# Warp.yaml endurecido
 
 Versión endurecida de [CMToolbox/Warp.yaml](https://github.com/CMToolbox/Warp.yaml)
 (commit auditado `5dd4838`, 2026-12-29) tras auditoría de seguridad.
