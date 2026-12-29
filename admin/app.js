@@ -1,13 +1,14 @@
-/* =============================================================================
- * WARP.yaml · 订阅控制台逻辑（原生 JS，无框架、无打包、零外部依赖）
+/* ============================================================================
+ * WARP.yaml · Lógica del panel de suscripción (JS nativo, sin dependencias)
  *
- * 约定
- *   - 所有请求都带 credentials: "same-origin"，鉴权靠 HttpOnly Cookie。
- *   - 任何接口返回 401 都视为会话失效：写日志后跳回登录页
- *     （页脚版本号用的公开接口 /version 不参与会话判定，见 loadVersion）。
- *   - 日志统一放 state.logs，界面最多保留 300 条。
- *   - 初始化 = 确认弹窗 → 流程弹窗 → 真实调用 /api/reg（wg → masque）。
- *   - 代码风格沿用 ES5 语法（无箭头函数 / 无模块语法），便于直接反代上线。
+ * Convenciones:
+ *   - Toda petición lleva credentials: "same-origin"; la sesión va en cookie HttpOnly.
+ *   - Un 401 de cualquier API significa sesión vencida: se registra y se vuelve
+ *     al acceso (la API pública /version no cuenta para eso, ver loadVersion).
+ *   - El registro vive en state.logs, máximo 300 entradas en pantalla.
+ *   - Inicializar = confirmación -> ventana de progreso -> llamada real a
+ *     /api/reg (wg y luego masque).
+ *   - Sintaxis ES5 a propósito, para servir el archivo tal cual.
  * ========================================================================== */
 
 (function () {
@@ -18,9 +19,9 @@
     var LAST_INIT_KEY = "warp.lastInit";
     var SVG_NS = "http://www.w3.org/2000/svg";
 
-    /* 初始化流程参数（与后端 /api/reg 的语义保持一致） */
+    /* Parámetros de inicialización (misma semántica que /api/reg) */
 
-    /* 流程两步：固定顺序，进度锚点为每步结束时的百分比 */
+    /* Dos pasos en orden fijo; el porcentaje marca el fin de cada uno */
     var PHASES = ["wg", "masque"];
     var PHASE_PCT = { wg: 50, masque: 100 };
     var STEP_LABEL = {
@@ -29,40 +30,39 @@
     };
 
     var state = {
-        status: null,        // /api/status 原样数据（wg / masque 为脱敏摘要）
-        stats: null,         // /api/stats 公开统计（节点规模）；null = 保留页面内置默认值
-        subUrl: "",          // /api/subtoken 返回的真实订阅链接
-        // 只缓存公钥/私钥两个字段，/api/keys 返回的 token、deviceId 一律不进内存
+        status: null,
+        stats: null,
+        subUrl: "",
+        // Solo se guardan clave pública y privada; el token y deviceId de /api/keys no entran en memoria
         keys: { wg: null, masque: null },
         logs: [],
-        running: false,      // 初始化流程是否运行中
-        activeStep: null,    // 当前步骤 id（wg / masque）
-        redirected: false,   // 已触发过会话失效跳转，避免重复跳转
-        // 链式管理（/version 构建号达标后才启用，见 enableChainPanel）
+        running: false,
+        activeStep: null,
+        redirected: false,
         chain: {
             enabled: false,
             version: "",
             build: 0,
             nodes: [],
             statuses: {},
-            inflight: {},      // 各节点进行中的测试 Promise：同一节点重复触发时复用，避免并发 /api/check 与结果互相覆盖
+            inflight: {},
             itemEls: {},
             testingAll: false,
-            autoTested: false,  // 本次页面生命周期是否已执行过「首次加载自动测试」（后续增删触发的加载不再自动测）
-            reordering: false,  // 拖拽排序的 PATCH 进行中（期间禁止再次拖拽）
-            removed: [],        // 已删除待撤回的节点：[{node, index, status, restoring}]，仅存当前页面内存（刷新即消失）
-            confirmDeleteId: "",   // 已进入「确定」二次确认态的节点 id
-            confirmDeleteTimer: 0, // 二次确认自动复位定时器
+            autoTested: false,
+            reordering: false,
+            removed: [],
+            confirmDeleteId: "",
+            confirmDeleteTimer: 0,
             modalOpen: false,
             mode: "custom",
             checkPassed: false,
             verifying: false,
             verifyToken: 0,
-            checkToken: "",      // 最近一次 /api/check 成功后服务端签发的验证凭据（免重复验证），表单变化即作废
+            checkToken: "",
             submitting: false,
             cmToken: 0,
             cmLoading: false,
-            cmLoadFailed: false, // 无可选地区（三源全失败或全部条目不可解析）：显示状态文案而非「请先选地区」引导
+            cmLoadFailed: false,
             cmEntries: [],
             cmEls: [],
             cmEmptyEl: null,
@@ -71,20 +71,19 @@
             cmRegions: [],
             cmRegion: ""
         },
-        // 关于 / 版本升级与更新日志弹窗：仅本次会话内存缓存（不写 localStorage）
         versionModal: {
             open: false,
             view: "about",        // about | changelog
             lastFocus: null,
             closeTimer: 0,
             focusTimer: 0,
-            reqSeq: 0,            // 上游版本检查请求序号：只让最新一次请求改写状态
-            currentVersion: "",   // 当前完整版本号（不带 v 前缀）
-            latestVersion: "",    // 上游最新完整版本号（不带 v 前缀）
-            workerSource: "",     // 已校验过的上游 _worker.js 原文缓存（复制按钮直接复用）
-            checkedAt: 0,         // 最近一次成功检查时间戳（TTL 5 分钟）
+            reqSeq: 0,
+            currentVersion: "",
+            latestVersion: "",
+            workerSource: "",
+            checkedAt: 0,
             status: "idle",       // loading | outdated | latest | preview | error
-            clLoaded: false,      // 本次会话是否已成功拉取更新日志
+            clLoaded: false,
             clLoading: false,
             clEntries: [],
             clFlashTimer: 0,
@@ -93,7 +92,7 @@
         }
     };
 
-    /* ------------------------------ DOM 引用 ------------------------------ */
+    /* ------------------------------ Referencias del DOM ------------------------------ */
 
     function $(id) {
         return document.getElementById(id);
@@ -197,7 +196,6 @@
         toastRegion: $("toast-region")
     };
 
-    /* 两步流程步骤节点（按 data-step 索引） */
     var stepEls = {};
     (function () {
         var nodes = el.wfSteps ? el.wfSteps.querySelectorAll(".wf-step") : [];
@@ -206,7 +204,7 @@
         }
     })();
 
-    /* ------------------------------ 小工具 ------------------------------ */
+    /* ------------------------------ Utilidades ------------------------------ */
 
     function pad2(n) {
         return n < 10 ? "0" + n : String(n);
@@ -245,7 +243,6 @@
             + " " + pad2(d.getHours()) + ":" + pad2(d.getMinutes());
     }
 
-    /** 订阅链接里的 token 末 4 位（仅用于界面显示，链接本身不进日志）。 */
     function tokenTail(url) {
         var idx = String(url || "").indexOf("token=");
         if (idx < 0) return "····";
@@ -253,11 +250,6 @@
         return token ? token.slice(-4) : "····";
     }
 
-    /**
-     * 复制文本：优先 clipboard API，失败回退 select + execCommand。
-     * @param {string} textValue
-     * @returns {Promise<boolean>}
-     */
     async function copyText(textValue) {
         if (!textValue) return false;
         try {
@@ -266,7 +258,6 @@
                 return true;
             }
         } catch (e) {
-            /* 落到下面的回退分支 */
         }
         try {
             var ta = document.createElement("textarea");
@@ -287,7 +278,6 @@
         }
     }
 
-    /** 复制成功后按钮短暂变为「已复制」。 */
     function flashCopied(btn) {
         if (!btn) return;
         var use = btn.querySelector("svg use");
@@ -308,13 +298,6 @@
 
     var TOAST_ICON = { ok: "i-check-circle", err: "i-alert-circle", info: "i-info" };
 
-    /**
-     * 右下角轻提示（最多同时 3 条，默认 3.2 秒后自动消失）。
-     * options.actionText + options.onAction 可挂一个操作按钮（如排序 / 删除后的「撤销」）。
-     * @param {string} message 文案
-     * @param {"ok"|"err"|"info"} [type]
-     * @param {{actionText?: string, onAction?: Function, duration?: number}} [options]
-     */
     function toast(message, type, options) {
         var kind = type === "err" || type === "info" ? type : "ok";
         var opts = options && typeof options === "object" ? options : {};
@@ -375,7 +358,7 @@
         });
     }
 
-    /* ------------------------------ 日志 ------------------------------ */
+    /* ------------------------------ Registro ------------------------------ */
 
     function logTag(level) {
         return level === "ok" ? "OK" : (level === "err" ? "ERR" : "INFO");
@@ -403,11 +386,6 @@
         return row;
     }
 
-    /**
-     * 追加一行日志（保留最近 LOG_MAX 条）。
-     * @param {string} msg 内容
-     * @param {"info"|"ok"|"err"} [level] 级别（仅影响颜色）
-     */
     function log(msg, level) {
         var item = {
             msg: String(msg == null ? "" : msg),
@@ -455,7 +433,7 @@
         toast("Registros borrados", "info");
     }
 
-    /* ------------------------------ 主题 ------------------------------ */
+    /* ------------------------------ Tema ------------------------------ */
 
     function initTheme() {
         var root = document.documentElement;
@@ -478,7 +456,7 @@
             try {
                 window.localStorage.setItem(THEME_KEY, theme);
             } catch (e) {
-                /* 隐私模式 / 缓存被禁用时仅本次会话生效 */
+                /* Modo privado o caché bloqueada: vale solo esta sesión */
             }
         }
 
@@ -508,7 +486,6 @@
             applyTheme(current === "dark" ? "light" : "dark", true);
         }
 
-        // 首次加载：缓存优先，没有缓存则跟随系统并立即写入缓存
         var initial = readStored();
         if (!initial) {
             initial = media && media.matches ? "dark" : "light";
@@ -521,13 +498,11 @@
             buttons[i].addEventListener("click", toggleTheme);
         }
 
-        // 同源多标签页同步
         window.addEventListener("storage", function (event) {
             if (event.key !== THEME_KEY) return;
             if (isTheme(event.newValue)) applyTheme(event.newValue, false);
         });
 
-        // 只有在没有显式记录时才跟随系统切换
         if (media) {
             var onChange = function (event) {
                 if (readStored()) return;
@@ -538,7 +513,7 @@
         }
     }
 
-    /* ------------------------------ 网络层 ------------------------------ */
+    /* ------------------------------ Red ------------------------------ */
 
     function sessionExpired() {
         if (state.redirected) return;
@@ -554,13 +529,6 @@
         return "HTTP " + (r ? r.status : "?");
     }
 
-    /**
-     * 统一请求封装（/api/* 业务接口的唯一 fetch 调用点；页脚用的公开 /version
-     * 由 loadVersion 单独发请求，不走这里，避免 401 误判成会话失效）。
-     * @param {string} path 接口路径（必须以 /api/ 开头）
-     * @param {{method?: string, body?: object}} [options]
-     * @returns {Promise<{status: number, ok: boolean, body: any}>}
-     */
     async function api(path, options) {
         var opts = options || {};
         var init = {
@@ -592,7 +560,6 @@
         return { status: res.status, ok: res.status >= 200 && res.status < 300, body: body };
     }
 
-    /** 两段凭证是否都已就绪（以 /api/status 的脱敏摘要为准）。 */
     function allReady() {
         return !!(state.status && state.status.wg && state.status.masque);
     }
@@ -602,12 +569,6 @@
         return (s.wg ? 1 : 0) + (s.masque ? 1 : 0);
     }
 
-    /**
-     * 从 /api/keys 的单段记录里只摘出公钥/私钥。
-     * token、deviceId 等字段一律丢弃：token 属于订阅凭据，不该留在页面内存里。
-     * @param {any} rec 接口返回的原始记录
-     * @returns {{privateKey: string, publicKey: string}|null}
-     */
     function pickKeyPair(rec) {
         if (!rec) return null;
         return {
@@ -616,11 +577,6 @@
         };
     }
 
-    /**
-     * 读取完整凭证里的公钥/私钥并刷新渲染。
-     * 失败只降级为「无密钥」并写日志，不打断状态刷新流程。
-     * @returns {Promise<void>}
-     */
     async function loadKeys() {
         var r = null;
         try {
@@ -644,11 +600,6 @@
         };
     }
 
-    /**
-     * 读取 /api/status 并刷新界面；每次刷新都重新取密钥（注册完成后私钥会变）。
-     * @param {boolean} [quiet] 静默刷新（不写「状态已刷新」日志）
-     * @returns {Promise<any|null>} 状态对象；失败返回 null
-     */
     async function loadStatus(quiet) {
         var r = await api("/api/status");
         if (!r.ok) {
@@ -657,7 +608,6 @@
         }
         state.status = r.body || {};
 
-        // 先清空并按「无密钥」降级渲染，避免刷新瞬间还展示上一轮的旧密钥
         state.keys = { wg: null, masque: null };
         renderData();
 
@@ -671,7 +621,6 @@
         return state.status;
     }
 
-    /** 读取真实订阅链接并刷新界面与二维码。 */
     async function loadSubToken() {
         var r = await api("/api/subtoken");
         if (!r.ok) {
@@ -684,12 +633,6 @@
         return true;
     }
 
-    /**
-     * 校验公开统计接口的响应体，产出只含四个节点数字段的对象。
-     * 必须 ok === true，且四个字段都是非负有限数字，否则一律视为无效（返回 null）。
-     * @param {any} body 接口响应体
-     * @returns {{AmneziaWG: number, MASQUE_H2: number, MASQUE_H3: number, total: number}|null}
-     */
     function pickStats(body) {
         if (!body || body.ok !== true) return null;
         var keys = ["AmneziaWG", "MASQUE_H2", "MASQUE_H3", "total"];
@@ -702,12 +645,6 @@
         return out;
     }
 
-    /**
-     * 读取公开统计接口（GET /api/stats，免鉴权、不读 KV）刷新节点规模数字。
-     * 该接口不会 401，因此不涉及会话跳转；失败 / 字段非法时静默保留当前 state.stats
-     * （首屏为 null 时页面保留内置静态默认值），不写日志、不阻断面板其它刷新。
-     * @returns {Promise<void>}
-     */
     async function loadStats() {
         var r = null;
         try {
@@ -722,7 +659,6 @@
         renderData();
     }
 
-    /** 状态 → 密钥 → 订阅链接 的整轮刷新。 */
     async function refreshAll(quiet) {
         await loadStatus(quiet);
         await loadSubToken();
@@ -730,19 +666,10 @@
         renderData();
     }
 
-    /* ------------------------------ 页脚版本号 ------------------------------ */
+    /* ------------------------------ Versión en el pie ------------------------------ */
 
-    /* 兜底版本号：/version 拿不到合法版本号时统一显示它。
-       与 index.html 页脚里的静态初始文本保持一致，JS 未执行 / 请求未回来时用户看到的就是它。 */
     var DEFAULT_VERSION = "v1.0.0";
 
-    /**
-     * 把三段式版本串（形如 "1.0.20261227160310"）压缩成可展示的短版本号：
-     * 前两段原样保留，第三段（时间戳）只取前 8 位数字，前面加 v。
-     * 例："1.0.20261227160310" -> "v1.0.20261227"（与 admin/login.html 的规则一致）。
-     * @param {*} raw 接口返回的 Version 值（期望是字符串）
-     * @returns {string} 合法时返回形如 "v1.0.20261227" 的文本；类型不对 / 格式不符 / 时间戳不足 8 位时返回空串
-     */
     function shortVersion(raw) {
         if (typeof raw !== "string") return "";
         var parts = /^(\d+)\.(\d+)\.(\d+)$/.exec(raw);
@@ -752,25 +679,12 @@
         return "v" + parts[1] + "." + parts[2] + "." + build.slice(0, 8);
     }
 
-    /**
-     * 写入页脚版本号文本节点：只写版本号本身（textContent），空值回落到兜底版本号。
-     * @param {string} text 已校验的展示文本（短版本号或兜底值）
-     */
     function showVersion(text) {
         var node = el.footVersionText || el.footVersion;
         if (!node) return;
         node.textContent = text || DEFAULT_VERSION;
     }
 
-    /**
-     * 读取公开版本接口（GET /version）刷新页脚版本号。
-     * /version 是免鉴权的公开接口，401 也不该把页面判成会话失效，所以不走 api()，
-     * 直接独立 fetch（全文件第 2 处 fetch 调用点，同样带 credentials + cache: no-store）。
-     * 全链兜底：非 2xx / res.ok 为假 / json 解析失败 / body 为空 / Version 缺失、null、
-     * 非字符串、格式非法 / 时间戳不足 8 位 / 网络拒绝 / fetch 同步抛错或返回非 Promise
-     * → 一律静默保持兜底版本号 v1.0.0，不写日志、不弹错、不触发会话失效、不阻断面板其它加载。
-     */
-    /** 公开 /version 请求原语：供页脚版本号与弹窗当前版本补拉共用（非 Promise / 抛错 / 拒绝一律归一 null）。 */
     function requestPublicVersionJson() {
         try {
             return fetch("/version", {
@@ -787,31 +701,24 @@
     }
 
     function loadVersion() {
-        /* 先复位为兜底版本号：避免重试 / 换数据源时残留上一次的旧值。 */
         showVersion(DEFAULT_VERSION);
-        /* 整条链包 try：同步抛错也不能从 boot() 冒出未捕获异常。 */
         try {
             requestPublicVersionJson().then(function (body) {
                 var versionText = body && typeof body.Version === "string" ? body.Version : "";
                 showVersion(body ? shortVersion(body.Version) : "");
                 state.chain.version = versionText;
                 state.chain.build = chainBuildNumber(versionText);
-                // 版本门控：只有后端构建号达标才展示并初始化链式管理；
-                // /version 失败 / 格式非法 / 最后一段非数字时保持隐藏，且不发起任何链式请求。
                 if (state.chain.build >= CHAIN_MIN_BUILD) enableChainPanel();
             }).catch(function () {
-                /* 网络异常 / 链上抛错：回落到兜底版本号 */
                 showVersion(DEFAULT_VERSION);
             });
         } catch (e) {
-            /* 同步抛错：回落到兜底版本号，不影响面板其它加载 */
             showVersion(DEFAULT_VERSION);
         }
     }
 
-    /* ------------------------------ 数据渲染 ------------------------------ */
+    /* ------------------------------ Renderizado de datos ------------------------------ */
 
-    /** 「最近初始化」这一张卡：运行中 / 本地记录的真实耗时 / 凭证时间戳 / 未初始化。 */
     function readLastInit() {
         try {
             var raw = window.localStorage.getItem(LAST_INIT_KEY);
@@ -827,13 +734,11 @@
         }
     }
 
-    /** 浏览器里成功跑完一次初始化后，把真实耗时落盘（无记录时界面回落到凭证时间戳）。 */
     function saveLastInit(ms) {
         if (!isFinite(ms) || ms <= 0) return;
         try {
             window.localStorage.setItem(LAST_INIT_KEY, JSON.stringify({ ms: Math.round(ms), at: Date.now() }));
         } catch (e) {
-            /* 缓存不可写：本次仅在流程弹窗里展示耗时 */
         }
     }
 
@@ -843,7 +748,6 @@
         return "Paso " + (idx + 1) + " de 2 · " + STEP_LABEL[step];
     }
 
-    /** 渲染某段凭证卡：设备 ID / 注册时间 / 公钥 / 私钥（明文展示）与按钮可用性。 */
     function renderCred(stage) {
         var card = document.querySelector('.cred[data-cred="' + stage + '"]');
         if (!card) return;
@@ -877,7 +781,6 @@
         if (pubNode) {
             pubNode.textContent = has ? (pubKey || "—") : "Sin registrar";
             pubNode.classList.toggle("is-empty", !has || !pubKey);
-            /* 单行省略号展示，完整值挂在 title 悬停可见；无密钥时清空避免无意义提示 */
             if (has && pubKey) pubNode.title = pubKey;
             else pubNode.removeAttribute("title");
         }
@@ -886,7 +789,6 @@
         if (privNode) {
             privNode.textContent = has ? (privKey || "—") : "Sin registrar";
             privNode.classList.toggle("is-empty", !has || !privKey);
-            /* 与公钥同构：单行省略号展示，完整明文挂在 title 悬停可见；无密钥时清空避免无意义提示 */
             if (has && privKey) privNode.title = privKey;
             else privNode.removeAttribute("title");
         }
@@ -903,7 +805,6 @@
         }
     }
 
-    /** 全量渲染：状态胶囊 → 四张概览卡 → 凭证面板 → 订阅面板 → 初始化入口。 */
     function renderData() {
         var wg = state.status ? state.status.wg : null;
         var masque = state.status ? state.status.masque : null;
@@ -912,7 +813,6 @@
         var ready = !!(wg && masque);
         var subReady = ready && !!state.subUrl;
 
-        /* 页头标题旁的状态胶囊 */
         if (state.running) {
             setClass(el.globalStatus, "status-pill is-accent");
             el.globalStatusText.textContent = "Inicialización en curso";
@@ -930,7 +830,6 @@
             el.globalStatusText.textContent = "Servicio funcionando bien";
         }
 
-        /* 概览 1：凭证状态 */
         if (!loaded && !state.running) {
             setClass(el.statCredsCard, "stat");
             el.statCredsValue.textContent = "— / 2";
@@ -947,7 +846,6 @@
             setClass(el.statMasque, "mini-state" + (masque ? "" : " is-off"));
         }
 
-        /* 概览 2：订阅链接（链接本身有效 ⇔ 两类凭证齐全且已拿到 subUrl） */
         if (subReady) {
             setClass(el.statSubCard, "stat is-ok");
             el.statSubValue.textContent = "Válido";
@@ -965,7 +863,6 @@
             el.statSubMask.textContent = state.subUrl ? "token ····" + tokenTail(state.subUrl) : "token ····";
         }
 
-        /* 概览 3：节点规模（/api/stats 的实时数字；未取到时保留 HTML 内置静态默认值） */
         if (state.stats) {
             if (el.statNodeTotal) el.statNodeTotal.textContent = String(state.stats.total);
             if (el.statNodeAwg) el.statNodeAwg.textContent = "AWG " + state.stats.AmneziaWG;
@@ -973,7 +870,6 @@
             if (el.statNodeH3) el.statNodeH3.textContent = "H3 " + state.stats.MASQUE_H3;
         }
 
-        /* 概览 4：最近初始化（不写死任何耗时，只用真实数据） */
         var lastInit = readLastInit();
         var showDuration = !state.running && !!lastInit;
         if (el.statInitValueWrap) el.statInitValueWrap.classList.toggle("is-text", !showDuration);
@@ -991,7 +887,6 @@
         } else {
             var ts = Math.max(Number(wg && wg.ts) || 0, Number(masque && masque.ts) || 0);
             if (ts > 0) {
-                // 没有本机记录时，用凭证自身的注册时间（取较新的一段）诚实回落
                 setClass(el.statInitCard, "stat");
                 el.statInitValue.textContent = fmtHHMM(ts);
                 el.statInitUnit.textContent = "";
@@ -1004,7 +899,6 @@
             }
         }
 
-        /* WARP 凭证面板 */
         if (!loaded && !state.running) {
             setClass(el.credBadge, "chip is-muted");
             el.credBadgeText.textContent = "Leyendo";
@@ -1015,7 +909,6 @@
         renderCred("wg");
         renderCred("masque");
 
-        /* 凭证卡副标题的节点数来自同一份公开统计（未取到时保留 HTML 内置静态默认值） */
         if (state.stats) {
             if (el.credWgNodes) {
                 el.credWgNodes.textContent = "AmneziaWG · " + state.stats.AmneziaWG + " nodos";
@@ -1026,7 +919,6 @@
             }
         }
 
-        /* 订阅分发面板 */
         if (subReady) {
             setClass(el.subBadge, "chip is-ok");
             el.subBadgeText.textContent = "Válido";
@@ -1037,8 +929,6 @@
             setClass(el.subBadge, "chip is-warn");
             el.subBadgeText.textContent = "No está listo";
         }
-        // 只有「凭证齐全 + 已拿到 subUrl」才展示 / 允许复制这条链接：
-        // 否则 /api/subtoken 虽已生成 token，但 /sub 必然 404，展示出来自相矛盾。
         if (el.subUrl && document.activeElement !== el.subUrl) {
             el.subUrl.value = subReady ? state.subUrl : "";
         }
@@ -1048,7 +938,6 @@
         el.btnImportShadowrocket.disabled = !subReady;
         el.btnResetSub.disabled = state.running || !subReady;
 
-        /* 初始化入口（位于 WARP 凭证面板底部） */
         if (state.running) {
             el.credActionNote.textContent = "La inicialización está en curso; mira el progreso en la ventana emergente.";
         } else if (!loaded) {
@@ -1066,15 +955,10 @@
         el.btnInit.setAttribute("aria-busy", state.running ? "true" : "false");
     }
 
-    /* ------------------------------ 二维码 ------------------------------ */
+    /* ------------------------------ Código QR ------------------------------ */
 
     var lastQrUrl = "";
 
-    /**
-     * 生成并展示订阅链接二维码（凭证齐全 + 链接就绪时才出图，否则显示空状态占位）。
-     * 链接只交给 WarpQR 编码，不拼进任何 HTML 属性。
-     * @param {boolean} [force] 强制重绘（链接未变但凭证状态变了时用）
-     */
     function renderQr(force) {
         var qrReady = allReady() && !!state.subUrl;
         if (!qrReady) {
@@ -1110,12 +994,8 @@
         }
     }
 
-    /* ------------------------------ 确认弹窗 ------------------------------ */
+    /* ------------------------------ Ventana de confirmación ------------------------------ */
 
-    /* consented：用户是否已在本次弹窗里勾选同意条款（纯前端布尔标记，只用于放行确认按钮）；
-     * requireConsent：本次弹窗是否要求同意条款；每次打开都会重置，见 resetConsent。
-     * 注意：「同意与否」仅在前端判断，不随 /api/reg 请求发送（线上后端由用户自行更新，
-     * 前端不得改变请求契约，见 registerStage 的请求体只有 {stage}）。 */
     var modalState = {
         resolve: null,
         lastFocus: null,
@@ -1124,23 +1004,14 @@
         consented: false
     };
 
-    /**
-     * 重置条款同意区：按需显隐并清空上一次的勾选状态。
-     * 每次 openConfirm 都调用，保证重新打开时复选框一定是未勾选、
-     * 确认按钮在需要同意时一定是禁用态（不残留上次的同意结果）。
-     * @param {boolean} required 本次弹窗是否要求用户同意 Cloudflare WARP 条款
-     */
     function resetConsent(required) {
         modalState.requireConsent = !!required;
         modalState.consented = false;
         if (el.modalConsent) el.modalConsent.hidden = !required;
         if (el.modalConsentCheck) el.modalConsentCheck.checked = false;
-        // 仅用于把「待同意」禁用态与「执行中」禁用态的鼠标反馈区分开（见 app.css）
         if (el.modal) el.modal.classList.toggle("is-consent-gated", !!required);
     }
 
-    /* 可聚焦节点：显式用 a[href] 而不是 [href]，否则会命中 SVG 里的 <use href>（不可聚焦，
-     * 把焦点送进去会直接掉到 body，焦点陷阱就失效了）。 */
     function modalFocusable() {
         var nodes = el.modal.querySelectorAll('a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])');
         var out = [];
@@ -1169,16 +1040,6 @@
         return li;
     }
 
-    /**
-     * 打开确认弹窗并等待用户选择（不用原生 confirm）。
-     * @param {{kicker?: string, icon?: string, iconClass?: string, title?: string, desc?: string,
-     *          impactTitle?: string, impact?: Array<{text: string, icon?: string, tone?: string}>,
-     *          confirmText?: string, confirmClass?: string, cancelText?: string,
-     *          requireConsent?: boolean}} opts
-     *        requireConsent=true 时显示「Cloudflare 1.1.1.1/WARP 条款同意区」，
-     *        未勾选同意前确认按钮保持禁用；勾选结果只记在 modalState.consented（纯前端判断）。
-     * @returns {Promise<boolean>} true = 确认，false = 取消 / 关闭
-     */
     function openConfirm(opts) {
         return new Promise(function (resolve) {
             if (modalState.resolve) {
@@ -1191,7 +1052,6 @@
                 ? document.activeElement : null;
             modalState.resolve = resolve;
 
-            // 条款同意区：每次打开都先重置（复选框未勾选、不残留上次的同意状态）
             resetConsent(!!opts.requireConsent);
 
             el.modalKicker.textContent = opts.kicker || "Confirmar";
@@ -1214,19 +1074,17 @@
             el.modalCancel.textContent = opts.cancelText || "Cancelar";
             el.modalConfirm.textContent = opts.confirmText || "Confirmar";
             setClass(el.modalConfirm, "btn " + (opts.confirmClass || "btn-primary"));
-            // 需要同意条款时确认按钮初始禁用，勾选后由复选框的 change 处理器启用
             el.modalConfirm.disabled = modalState.requireConsent;
             el.modalCancel.disabled = false;
             el.modalClose.disabled = false;
 
             el.modalBackdrop.hidden = false;
             document.body.classList.add("modal-open");
-            // 触发过渡
             void el.modalBackdrop.offsetWidth;
             el.modalBackdrop.classList.add("is-open");
             window.setTimeout(function () {
                 if (modalState.resolve && !el.modalCancel.disabled) {
-                    try { el.modalCancel.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                    try { el.modalCancel.focus({ preventScroll: true }); } catch (e) { }
                 }
             }, 30);
         });
@@ -1234,7 +1092,6 @@
 
     function closeModal(confirmed) {
         if (!modalState.resolve) return;
-        // 未勾选同意条款时不允许确认（按钮已禁用，这里再兜一层：回车 / 脚本触发也拦住）
         if (confirmed && modalState.requireConsent && !modalState.consented) return;
         var resolve = modalState.resolve;
         modalState.resolve = null;
@@ -1243,9 +1100,8 @@
         document.body.classList.remove("modal-open");
         modalState.closeTimer = window.setTimeout(function () {
             el.modalBackdrop.hidden = true;
-            // 确认后紧接初始化流程弹窗时，不再把焦点抢回后台按钮
             if (!wfModalState.open && lastFocus && document.contains(lastFocus)) {
-                try { lastFocus.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                try { lastFocus.focus({ preventScroll: true }); } catch (e) { }
             }
         }, 190);
         resolve(!!confirmed);
@@ -1264,7 +1120,6 @@
         el.modalBackdrop.addEventListener("mousedown", function (ev) {
             if (ev.target === el.modalBackdrop) closeModal(false);
         });
-        // 条款同意：勾选时记为已同意并解锁确认按钮，取消勾选则重新禁用（仅前端状态，不发送到后端）
         if (el.modalConsentCheck) {
             el.modalConsentCheck.addEventListener("change", function () {
                 var checked = !!el.modalConsentCheck.checked;
@@ -1301,7 +1156,7 @@
         });
     }
 
-    /* ------------------------------ 初始化流程弹窗 ------------------------------ */
+    /* ------------------------------ Ventana de inicialización ------------------------------ */
 
     var wfModalState = { open: false, done: false, closeTimer: null };
 
@@ -1370,18 +1225,11 @@
         el.wfBackdrop.classList.add("is-open");
         window.setTimeout(function () {
             if (wfModalState.open) {
-                try { el.wfModal.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                try { el.wfModal.focus({ preventScroll: true }); } catch (e) { }
             }
         }, 30);
     }
 
-    /**
-     * 流程收尾：成功 → 显示耗时与「完成」；失败 → 展示失败阶段与原因、按钮变「关闭」。
-     * 运行中（未 done）时窗口不可关闭：无 X、Esc / 遮罩无效。
-     * @param {boolean} ok 是否全部成功
-     * @param {{ms: number}|string|{message: string, partial: boolean, okCount: number, total: number, allFailed: boolean, ms?: number}} info
-     *        成功时传 {ms}；失败时传错误文案，或带失败阶段汇总（含真实耗时）的明细对象
-     */
     function finishWorkflowModal(ok, info) {
         wfModalState.done = true;
         el.wfClose.hidden = false;
@@ -1400,7 +1248,6 @@
             paintWfBadge("ok", "Completado", false);
             paintProgress(100, "Todos los pasos completados", "2 de 2 pasos", "Tiempo: " + (ms / 1000).toFixed(1) + " segundos");
         } else {
-            // 兼容两种入参：字符串（中断原因）与明细对象（逐阶段注册后的汇总）
             var detail = info && typeof info === "object"
                 ? info
                 : { message: info || "Error desconocido", partial: false, okCount: 0, total: 0, allFailed: false };
@@ -1417,7 +1264,6 @@
             }
 
             if (detail.partial) {
-                // 部分阶段成功：如实说明本次已写入几个阶段，不把成功的结果说成没发生
                 el.wfDesc.textContent = "Algunas etapas no se completaron: " + message + ". En esta ocasión se guardaron "
                     + detail.okCount + " / " + detail.total + " etapas; cierra la ventana, revisa el registro de actividad e inténtalo de nuevo para completar lo que falta.";
                 el.wfFootNote.textContent = "Puedes cerrar la ventana, ver la causa del fallo en el registro de actividad e intentarlo de nuevo para completar las etapas que faltan.";
@@ -1431,7 +1277,7 @@
 
         window.setTimeout(function () {
             if (wfModalState.open) {
-                try { el.wfDone.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                try { el.wfDone.focus({ preventScroll: true }); } catch (e) { }
             }
         }, 40);
     }
@@ -1444,7 +1290,7 @@
         wfModalState.closeTimer = window.setTimeout(function () {
             el.wfBackdrop.hidden = true;
             if (el.btnInit && typeof el.btnInit.focus === "function") {
-                try { el.btnInit.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                try { el.btnInit.focus({ preventScroll: true }); } catch (e) { }
             }
         }, 190);
     }
@@ -1488,16 +1334,8 @@
         });
     }
 
-    /* ------------------------------ 初始化流程（真实请求） ------------------------------ */
+    /* ------------------------------ Inicialización (peticiones reales) ------------------------------ */
 
-    /**
-     * 注册单个阶段（POST /api/reg，body 只有 {stage}）。
-     * 失败时把 error / tries 逐条写进日志，并抛出**原始失败原因**（不重复包前缀），
-     * 由 autoInit 统一标记步骤 error 并拼成「WireGuard：<原因>」这样的汇总文案。
-     * 注册链路细节由后端决定，这里只传阶段名；条款同意仅在前端判断，不随请求发送。
-     * @param {"wg"|"masque"} stage
-     * @returns {Promise<any>} /api/reg 响应体
-     */
     async function registerStage(stage) {
         log("Iniciando el registro de la etapa " + stage, "info");
 
@@ -1508,7 +1346,6 @@
                 body: { stage: stage }
             });
         } catch (e) {
-            // 只上抛原始原因，弹窗文案统一由 autoInit 拼成「WireGuard：<原因>」
             throw new Error(e && e.message ? e.message : String(e));
         }
 
@@ -1538,13 +1375,6 @@
         return b;
     }
 
-    /**
-     * 初始化总流程：逐阶段注册（wg → masque）→ 刷新整个面板数据。
-     * 注册阶段逐段容错（与原版 runRegister 语义一致）：某段注册失败仍会继续其余待注册阶段，
-     * 最后按「全部成功 / 部分失败 / 全部失败」收尾。
-     * 所有失败都在内部消化：标记出错步骤、更新流程弹窗、写日志，绝不向上抛未捕获异常。
-     * @param {string[]} stages 需要注册的阶段（缺失哪段补哪段；两段齐全时是重新初始化）
-     */
     async function autoInit(stages) {
         if (state.running) return;
 
@@ -1564,7 +1394,6 @@
             : "registrar las etapas que faltan (" + (stagesToRun.length ? stagesToRun.join(", ") : "ninguna") + ")"), "info");
 
         try {
-            /* 两步逐阶段注册：单阶段失败不阻断另一段 */
             var regResults = [];
             for (var i = 0; i < PHASES.length; i++) {
                 var st = PHASES[i];
@@ -1572,7 +1401,6 @@
                 var endPct = PHASE_PCT[st];
 
                 if (stagesToRun.indexOf(st) < 0) {
-                    // 该阶段已有可用凭证：跳过而不是重复注册
                     setStep(st, "done", "Ya hay credencial; no hace falta registrarla otra vez", "Ya existe");
                     paintProgress(endPct, undefined, stepNo + " de 2 pasos");
                     log("Etapa " + st + " ya tiene credencial; se omite el registro", "info");
@@ -1591,11 +1419,9 @@
                     var regMs = Number(regBody && regBody.elapsed) || 0;
                     setStep(st, "done", "Listo · Tiempo: " + (regMs / 1000).toFixed(1) + " segundos");
                     regResults.push({ stage: st, ok: true, message: "" });
-                    // 每完成一段就刷新一次，面板与日志同步反映真实进度
                     await loadStatus(true);
                     renderData();
                 } catch (stepErr) {
-                    // 会话已失效没有继续的意义：交给外层 catch 统一收尾（那里会跳回登录页）
                     if (state.redirected) throw stepErr;
                     var stepMsg = stepErr && stepErr.message ? stepErr.message : String(stepErr);
                     setStep(st, "error", "El registro falló; mira el registro de actividad");
@@ -1604,7 +1430,6 @@
                         + ") no se pudo completar: " + stepMsg + "; se continúa con las etapas siguientes", "err");
                 }
 
-                // 失败也推进到本阶段锚点，保证后续阶段进度不倒退
                 paintProgress(endPct, undefined, stepNo + " de 2 pasos");
                 renderData();
             }
@@ -1618,14 +1443,12 @@
             var elapsedMs = Date.now() - startedAt;
 
             if (!failed.length) {
-                /* 全部成功 */
                 state.running = false;
                 state.activeStep = null;
                 saveLastInit(elapsedMs);
                 finishWorkflowModal(true, { ms: elapsedMs });
                 log("Proceso de inicialización completado: tiempo " + (elapsedMs / 1000).toFixed(1) + " segundos; credenciales y enlace de suscripción actualizados", "ok");
             } else {
-                /* 部分或全部阶段失败：不写 warp.lastInit，如实展示已成功/失败的阶段 */
                 state.running = false;
                 state.activeStep = null;
 
@@ -1653,7 +1476,6 @@
                 });
             }
 
-            // 收尾刷新单独兜底：它失败也不能把流程弹窗的结论改写成另一种状态
             try {
                 await refreshAll(true);
                 renderQr(true);
@@ -1680,10 +1502,6 @@
         }
     }
 
-    /**
-     * 初始化入口：两类凭证齐全时按「重新初始化」二次确认；否则只补缺失阶段。
-     * 状态未知时先补取一次状态，仍拿不到就提示并中止。
-     */
     async function onInit() {
         if (state.running) return;
 
@@ -1691,7 +1509,6 @@
             try {
                 await loadStatus(true);
             } catch (e) {
-                /* 网络异常同样按状态未知处理，由下面统一提示 */
             }
             renderData();
         }
@@ -1752,7 +1569,7 @@
         await autoInit(stages);
     }
 
-    /* ------------------------------ 订阅操作 ------------------------------ */
+    /* ------------------------------ Operaciones de suscripción ------------------------------ */
 
     async function copySub() {
         if (!allReady() || !state.subUrl) {
@@ -1775,7 +1592,6 @@
             toast("El enlace de suscripción aún no está listo; completa primero la inicialización", "info");
             return;
         }
-        // 走 clash:// 协议直接唤起客户端导入，不新开标签页
         window.location.href = "clash://install-config?url=" + encodeURIComponent(state.subUrl);
         log("Abriendo el cliente Clash para importar la suscripción", "info");
     }
@@ -1785,7 +1601,6 @@
             toast("El enlace de suscripción aún no está listo; completa primero la inicialización", "info");
             return;
         }
-        // 走 shadowrocket://add/sub:// 唤起小火箭添加订阅（同一订阅地址，服务端按 UA 返回小火箭格式）
         window.location.href = "shadowrocket://add/sub://" + window.btoa(state.subUrl);
         log("Abriendo Shadowrocket para importar la suscripción", "info");
     }
@@ -1866,23 +1681,16 @@
         });
         if (!ok) return;
 
-        state.redirected = true; // 主动退出：不再触发会话失效的二次跳转
+        state.redirected = true;
         try {
             await api("/api/logout", { method: "POST" });
         } catch (e) {
-            /* 退出失败也照样跳转，Cookie 由服务端下发清除 */
         }
         location.replace("/");
     }
 
-    /* ------------------------------ 凭证操作 ------------------------------ */
+    /* ------------------------------ Operaciones de credenciales ------------------------------ */
 
-    /**
-     * 复制某段凭证的公钥或私钥。密钥值只进剪贴板，日志只记动作与结果。
-     * @param {"wg"|"masque"} stage 阶段名
-     * @param {"pub"|"priv"} which 复制公钥还是私钥
-     * @param {HTMLElement} [btn] 触发按钮（用于「已复制」反馈）
-     */
     async function copyKey(stage, which, btn) {
         var item = state.keys ? state.keys[stage] : null;
         var label = (stage === "wg" ? "WireGuard" : "MASQUE") + (which === "pub" ? " clave pública" : " clave privada");
@@ -1903,7 +1711,7 @@
         }
     }
 
-    /* ------------------------------ 刷新 ------------------------------ */
+    /* ------------------------------ Actualización ------------------------------ */
 
     async function refreshStatus() {
         if (el.btnRefresh.disabled) return;
@@ -1935,9 +1743,8 @@
         }
     }
 
-    /* ------------------------------ 事件绑定 ------------------------------ */
+    /* ------------------------------ Eventos ------------------------------ */
 
-    /** 把异步处理函数包成永不向外抛错的点击回调。 */
     function runSafely(fn) {
         return function () {
             try {
@@ -1953,11 +1760,11 @@
         };
     }
 
-    /* ------------------------------ 关于 / 版本升级与更新日志弹窗 ------------------------------ */
+    /* ------------------------------ Acerca de / versión y registro de cambios ------------------------------ */
 
     var WORKER_SRC_URL = "https://raw.githubusercontent.com/willljp93/Warp.yaml/main/_worker.js";
     var CHANGELOG_URL = "https://raw.githubusercontent.com/willljp93/Warp.yaml/main/CHANGELOG";
-    var VERSION_CHECK_TTL = 5 * 60 * 1000; // 上游最新版本结果缓存 5 分钟（仅成功结果计入）
+    var VERSION_CHECK_TTL = 5 * 60 * 1000;
     var FULL_VERSION_RE = /^\d+\.\d+\.\d{8,}$/;
     var HTML_ERROR_PAGE_RE = /^\s*<(!doctype|html)/i;
     var PAGES_ZIP_URL = "https://github.com/willljp93/Warp.yaml/archive/refs/heads/main.zip";
@@ -1966,7 +1773,6 @@
     var versionModal = state.versionModal;
     var vmEls = {};
 
-    /** 缓存版本弹窗相关 DOM 引用（脚本在 body 尾部执行，节点已存在）。 */
     function cacheVersionModalEls() {
         vmEls = {
             backdrop: $("version-modal-backdrop"),
@@ -2000,13 +1806,12 @@
         return node;
     }
 
-    /** 聚焦元素但不带动页面滚动（旧浏览器不支持 focus options 时回退普通 focus）。 */
     function focusElementQuietly(node) {
         if (!node || typeof node.focus !== "function") return;
         try {
             node.focus({ preventScroll: true });
         } catch (e) {
-            try { node.focus(); } catch (e2) { /* 忽略不可聚焦节点 */ }
+            try { node.focus(); } catch (e2) { }
         }
     }
 
@@ -2014,7 +1819,6 @@
         return typeof raw === "string" ? raw.trim().replace(/^v/i, "") : "";
     }
 
-    /** 归一化 CHANGELOG 分组徽标：ADD / Change / Debug 大小写不敏感，未知或缺失归 Change。 */
     function changelogGroupMeta(tagRaw) {
         var key = String(tagRaw || "").trim().toLowerCase();
         if (key === "add") return { tag: "ADD", cls: "is-add" };
@@ -2022,7 +1826,7 @@
         return { tag: "Change", cls: "is-change" };
     }
 
-    /* ---------- 版本对比状态 ---------- */
+    /* ------------------------------ Estado de comparación de versiones ------------------------------ */
 
     function buildVersionChip(className, text, withDot) {
         var chip = vmNode("span", className);
@@ -2031,7 +1835,6 @@
         return chip;
     }
 
-    /** 对比当前与上游完整构建号：统一走 chainBuildNumber 提取末段数字比较，不直接比字符串。 */
     function computeVersionStatus(currentRaw, latestRaw) {
         var curBuild = chainBuildNumber(stripVersionPrefix(currentRaw));
         var latestBuild = chainBuildNumber(latestRaw);
@@ -2040,7 +1843,6 @@
         return "latest";
     }
 
-    /** 从 _worker.js 首 1000 字符解析 const Version / Build 拼成完整版本号并校验合法性。 */
     function parseUpstreamVersion(sourceText) {
         if (typeof sourceText !== "string" || !sourceText || HTML_ERROR_PAGE_RE.test(sourceText)) return "";
         var head = sourceText.slice(0, 1000);
@@ -2053,7 +1855,6 @@
         return FULL_VERSION_RE.test(full) ? full : "";
     }
 
-    /** 当前完整版本号：优先 state.chain.version；缺失/非法时补拉 /version，再兜底页脚短号或 1.0.0。 */
     async function ensureCurrentVersion() {
         var fromChain = stripVersionPrefix(state.chain.version);
         if (FULL_VERSION_RE.test(fromChain)) {
@@ -2068,21 +1869,18 @@
                 return fromApi;
             }
         } catch (e) {
-            /* 补拉失败不影响弹窗打开，落到下面的页脚短号兜底 */
         }
         var footShort = stripVersionPrefix(el.footVersionText ? el.footVersionText.textContent : "");
         versionModal.currentVersion = footShort || "1.0.0";
         return versionModal.currentVersion;
     }
 
-    /** 页脚小圆点与 title：仅 outdated 显示提示点，其余状态隐藏并恢复默认 title。 */
     function updateFootVersionHint() {
         var outdated = versionModal.status === "outdated";
         if (el.footVersionDot) el.footVersionDot.hidden = !outdated;
         if (el.footVersion) el.footVersion.title = outdated ? "Hay una versión nueva; pulsa para verla" : "Información de versión y actualizaciones";
     }
 
-    /** 渲染版本对比卡：5 种状态（state-loading / outdated / latest / preview / error），纯 DOM 构建。 */
     function renderVersionCompare() {
         var box = vmEls.compare;
         if (!box) return;
@@ -2172,15 +1970,10 @@
         box.appendChild(hint);
     }
 
-    /**
-     * 检查上游最新版本（仅点击打开弹窗或点「重试」时触发，不在 boot 发起请求）。
-     * @param {boolean} force true 时绕过 5 分钟 TTL 并加 ?_t= 防缓存
-     */
     async function checkUpstreamVersion(force) {
         var now = Date.now();
         if (!force && versionModal.status !== "error" && versionModal.latestVersion
             && versionModal.checkedAt && now - versionModal.checkedAt < VERSION_CHECK_TTL) {
-            // 5 分钟内已有成功结果：直接复用立即渲染，不发起 GitHub 请求
             versionModal.status = computeVersionStatus(versionModal.currentVersion || "1.0.0", versionModal.latestVersion);
             renderVersionCompare();
             updateFootVersionHint();
@@ -2197,7 +1990,6 @@
             var sourceText = await fetchWithAutoMirror(url, "identificador de la última versión");
             var latest = parseUpstreamVersion(sourceText);
             var cur = await currentPromise;
-            // 并发重试时只有最新一次请求允许落状态；关闭弹窗本身不递增 reqSeq，仅写缓存与状态不抢焦点
             if (seq !== versionModal.reqSeq) return;
             if (!latest) {
                 versionModal.status = "error";
@@ -2208,27 +2000,20 @@
                 versionModal.status = computeVersionStatus(cur, latest);
             }
         } catch (e) {
-            try { await currentPromise; } catch (e2) { /* ensureCurrentVersion 内部已兜底 */ }
+            try { await currentPromise; } catch (e2) { }
             if (seq !== versionModal.reqSeq) return;
             versionModal.status = "error";
         }
 
         renderVersionCompare();
         updateFootVersionHint();
-        // 若用户已切到日志视图且日志就绪，同步刷新「最新版本」标记（保持滚动位置）
         if (versionModal.open && versionModal.view === "changelog" && versionModal.clLoaded) {
             renderChangelogList(true);
         }
     }
 
-    /* ---------- 更新日志拉取、解析与安全渲染 ---------- */
+    /* ------------------------------ Cambios: descarga, análisis y renderizado seguro ------------------------------ */
 
-    /**
-     * 解析 CHANGELOG 文本：
-     *   ## [1.0.xxx] - YYYY-MM-DD HH:mm:ss  → 版本条目
-     *   ### ADD / Change / Debug            → 分组（缺分组时条目归入默认 Change 组）
-     *   - 条目正文                          → 列表项
-     */
     function parseChangelog(text) {
         var lines = String(text || "").replace(/\r\n?/g, "\n").split("\n");
         var entries = [];
@@ -2282,9 +2067,6 @@
         return cleaned;
     }
 
-    /**
-     * 白名单内联排版：只把行内代码（反引号包裹）与 **bold** 转为 code / b 节点，其余一律 textContent，零 innerHTML 注入。
-     */
     function appendChangelogInline(parent, text) {
         var parts = String(text || "").split(/(\x60[^\x60]+\x60|\*\*[^*]+\*\*)/g);
         for (var i = 0; i < parts.length; i++) {
@@ -2304,7 +2086,6 @@
         }
     }
 
-    /** 渲染日志图例胶囊的可用态与右侧提示小字。 */
     function updateChangelogLegend(hasLatest, hasCurrent) {
         if (vmEls.jumpLatestBtn) vmEls.jumpLatestBtn.disabled = !hasLatest;
         if (vmEls.jumpCurrentBtn) vmEls.jumpCurrentBtn.disabled = !hasCurrent;
@@ -2330,7 +2111,6 @@
         box.appendChild(status);
     }
 
-    /** 把已缓存的更新日志渲染进时间线，并同步 is-latest / is-current 圆点、双 chip 与定位按钮状态。 */
     function renderChangelogList(preserveScroll) {
         var box = vmEls.clScroll;
         if (!box) return;
@@ -2358,7 +2138,6 @@
             if (entry.date) row.appendChild(vmNode("span", "vm-cl-date", entry.date));
 
             var chips = vmNode("span", "vm-cl-chips");
-            // 最新 == 当前时：CSS 只给橙色圆点（.is-latest 优先于 .is-current），但右上角同时保留两个 chip
             if (isLatest) chips.appendChild(vmNode("span", "chip is-info", "Última"));
             if (isCurrent) chips.appendChild(vmNode("span", "chip is-ok", "Actual"));
             row.appendChild(chips);
@@ -2385,7 +2164,6 @@
         else box.scrollTop = 0;
     }
 
-    /** 只在首次进入日志视图拉取（成功结果本次会话缓存；失败允许点「重试」重新拉取）。 */
     async function ensureChangelogLoaded(force) {
         if (versionModal.clLoading) return;
         if (versionModal.clLoaded && !force) {
@@ -2401,7 +2179,6 @@
             if (!entries.length) throw new Error("El registro de cambios está vacío");
             versionModal.clEntries = entries;
             versionModal.clLoaded = true;
-            // 拉取期间弹窗可能被关闭：只更新缓存数据，不强行弹窗；若仍处于日志视图则渲染
             if (versionModal.open && versionModal.view === "changelog") {
                 renderChangelogList(false);
             }
@@ -2415,7 +2192,6 @@
         }
     }
 
-    /** 图例定位：滚动到最新 / 当前版本条目并短暂闪烁高亮。 */
     function jumpChangelogTo(kind) {
         var box = vmEls.clScroll;
         if (!box) return;
@@ -2447,7 +2223,7 @@
         }, 1000);
     }
 
-    /* ---------- 视图切换与弹窗开关 ---------- */
+    /* ------------------------------ Vistas y apertura de ventanas ------------------------------ */
 
     function switchVersionView(view, moveFocus) {
         var toChangelog = view === "changelog";
@@ -2462,7 +2238,6 @@
         }
 
         if (toChangelog) {
-            // ensureChangelogLoaded 内部会在已缓存成功时直接渲染列表
             ensureChangelogLoaded(false);
         }
         if (moveFocus) {
@@ -2489,7 +2264,6 @@
         vmEls.backdrop.classList.add("is-open");
         vmEls.modal.scrollTop = 0;
 
-        // 延时聚焦弹窗容器（preventScroll），避免打开瞬间页面跳动
         versionModal.focusTimer = window.setTimeout(function () {
             if (versionModal.open) focusElementQuietly(vmEls.modal);
         }, 40);
@@ -2509,7 +2283,6 @@
             if (!versionModal.open) vmEls.backdrop.hidden = true;
         }, 180);
 
-        // 若确认弹窗 / 初始化流程弹窗 / 链式弹窗仍在打开，不粗暴移除 body 的 modal-open
         if (!modalState.resolve && !wfModalState.open && !(state.chain && state.chain.modalOpen)) {
             document.body.classList.remove("modal-open");
         }
@@ -2531,7 +2304,7 @@
         return out;
     }
 
-    /* ---------- 复制 Worker 源码 ---------- */
+    /* ------------------------------ Copiar el código del Worker ------------------------------ */
 
     function resetCopyWorkerButton() {
         if (!vmEls.copyBtn) return;
@@ -2557,7 +2330,6 @@
         btn.setAttribute("aria-busy", "true");
 
         try {
-            // 优先复用版本检查时缓存的上游 _worker.js 原文；没有则现场多镜像抢占拉取
             var text = versionModal.workerSource;
             if (isInvalidWorkerSource(text)) {
                 text = await fetchWithAutoMirror(WORKER_SRC_URL + "?_t=" + Date.now(), "código fuente más reciente del Worker");
@@ -2592,9 +2364,8 @@
         }
     }
 
-    /* ---------- 下载 Pages.zip ---------- */
+    /* ------------------------------ Descargar Pages.zip ------------------------------ */
 
-    /** 由 RAW_MIRROR_DOMAINS 复用镜像站域名：把 /raw.githubusercontent.com 前缀换成 /github.com 指向仓库归档。 */
     function buildPagesZipMirrorUrl(index) {
         var rawMirror = RAW_MIRROR_DOMAINS[index] || "";
         return rawMirror.replace("/raw.githubusercontent.com", "/github.com") + PAGES_ZIP_REPO_PATH;
@@ -2624,7 +2395,6 @@
                     if (!response || !response.ok) throw new Error("HTTP " + (response ? response.status : 0));
                     var blob = await response.blob();
                     if (!blob || !blob.size) throw new Error("La respuesta está vacía");
-                    // 校验 zip 魔数 PK（0x50 0x4b），拦截返回 200 的 HTML 错误页
                     var head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
                     if (head.length < 2 || head[0] !== 0x50 || head[1] !== 0x4b) {
                         throw new Error("La respuesta no es un archivo zip");
@@ -2637,12 +2407,11 @@
             try {
                 winner = await Promise.any(requests);
             } catch (allFailed) {
-                // 全部镜像失败：回退新窗口打开 GitHub 原始归档地址
                 var opened = null;
                 try {
                     opened = window.open(PAGES_ZIP_URL, "_blank");
                     if (opened) {
-                        try { opened.opener = null; } catch (e) { /* 跨域忽略 */ }
+                        try { opened.opener = null; } catch (e) { }
                     }
                 } catch (openErr) {
                     opened = null;
@@ -2658,7 +2427,7 @@
             hasWinner = true;
             for (var c = 0; c < controllers.length; c++) {
                 if (c !== winner.index) {
-                    try { controllers[c].abort(); } catch (e) { /* 忽略 */ }
+                    try { controllers[c].abort(); } catch (e) { }
                 }
             }
 
@@ -2682,7 +2451,7 @@
         } finally {
             if (!hasWinner) {
                 for (var a = 0; a < controllers.length; a++) {
-                    try { controllers[a].abort(); } catch (e2) { /* 忽略 */ }
+                    try { controllers[a].abort(); } catch (e2) { }
                 }
             }
             btn.disabled = false;
@@ -2691,7 +2460,7 @@
         }
     }
 
-    /* ---------- 事件绑定（只绑定，不在 bind/boot 发起任何上游请求） ---------- */
+    /* ---------- Eventos (solo enlazar; ninguna petición al arrancar) ---------- */
 
     function bindVersionModal() {
         cacheVersionModalEls();
@@ -2704,7 +2473,6 @@
             closeBtns[i].addEventListener("click", closeVersionModal);
         }
         vmEls.backdrop.addEventListener("mousedown", function (ev) {
-            // 仅遮罩本身阻止默认焦点转移，避免 mousedown 默认行为把刚归还的焦点覆盖回 body
             if (ev.target === vmEls.backdrop) {
                 ev.preventDefault();
                 closeVersionModal();
@@ -2712,7 +2480,6 @@
         });
 
         document.addEventListener("keydown", function (ev) {
-            // 只处理版本弹窗自身，不干扰 modalState / wfModalState / state.chain.modalOpen 的处理器
             if (!versionModal.open) return;
             if (ev.key === "Escape") {
                 ev.preventDefault();
@@ -2789,42 +2556,37 @@
         }
     }
 
-    /* ------------------------------ 链式管理 ------------------------------ */
+    /* ------------------------------ Proxies en cadena ------------------------------ */
 
-    /* 版本门控阈值：/version 的 Version 最后一段数字 >= 该值才展示链式管理。
-       旧版后端没有 /api/check、/api/chain，隐藏状态下不发起任何链式请求。 */
     var CHAIN_MIN_BUILD = 20261227160310;
 
-    /* CM 代理池三个列表（第三方源，走 fetchWithAutoMirror 多源抢占拉取）
-       前端自动汇总三种协议，不再让用户选协议 */
     var CHAIN_CM_LISTS = {}; // Endurecido: sin pool externo de proxies.
     var CHAIN_CM_PROTOCOLS = []; // Endurecido: cadena desactivada por defecto.
-    /* 地区选项按大洲分组；键为上游条目的 continent 字段（缺失归为 OTHER） */
+    /* Regiones agrupadas por continente; la clave es el campo continent (sin él, OTHER) */
     var CHAIN_CM_CONTINENTS = {
-        AS: { name: "亚洲", emoji: "🌏", order: 1 },
-        EU: { name: "欧洲", emoji: "🌍", order: 2 },
-        NA: { name: "北美洲", emoji: "🌎", order: 3 },
-        SA: { name: "南美洲", emoji: "🌎", order: 4 },
-        AF: { name: "非洲", emoji: "🌍", order: 5 },
-        OC: { name: "大洋洲", emoji: "🌏", order: 6 },
-        AN: { name: "南极洲", emoji: "❄️", order: 7 },
-        OTHER: { name: "其他", emoji: "🌍", order: 8 }
+        AS: { name: "Asia", emoji: "🌏", order: 1 },
+        EU: { name: "Europa", emoji: "🌍", order: 2 },
+        NA: { name: "América del Norte", emoji: "🌎", order: 3 },
+        SA: { name: "América del Sur", emoji: "🌎", order: 4 },
+        AF: { name: "África", emoji: "🌍", order: 5 },
+        OC: { name: "Oceanía", emoji: "🌏", order: 6 },
+        AN: { name: "Antártida", emoji: "❄️", order: 7 },
+        OTHER: { name: "Otros", emoji: "🌍", order: 8 }
     };
     var RAW_GITHUB_PREFIX = "https://raw.githubusercontent.com";
     var RAW_MIRROR_DOMAINS = []; // Endurecido: solo raw.githubusercontent.com, sin espejos de terceros.
 
-    /* 与后端一致：mihomo 保留名 / WARP 节点名形态 / VPN Gate 节点名形态 */
+    /* Igual que el servidor: nombres reservados de mihomo y formatos de nodo WARP / VPN Gate */
     var CHAIN_RESERVED_NAMES = ["🚀 Selección de nodo", "⚡ Selección automática", "🏠 Selección de salida", "DIRECT", "REJECT", "GLOBAL", "PASS"];
     var CHAIN_WARP_LABELS = ["AmneziaWG", "MASQUE_H2", "MASQUE_H3"];
     var CHAIN_WARP_NAME_RE = /^(?:AmneziaWG|MASQUE_H2|MASQUE_H3)(?:-\d+)+$/;
-    var CHAIN_VPNGATE_NAME_RE = /-(?:住宅|机房)-\d+$/;
-    /* CM 池条目验证并发度 / 已添加节点全部测试并发度 */
+    var CHAIN_VPNGATE_NAME_RE = /-(?:residencial|centro de datos)-\d+$/;
     var CHAIN_CM_CHECK_WORKERS = 6;
     var CHAIN_TEST_ALL_WORKERS = 4;
-    /* 单节点测试容错：同一次测试最多尝试 3 次（任一次成功即判可用），失败间隔 400ms */
+    /* Prueba de un nodo: hasta 3 intentos, 400 ms entre fallos; un éxito basta */
     var CHAIN_TEST_MAX_ATTEMPTS = 3;
     var CHAIN_TEST_RETRY_DELAY = 400;
-    /* 测试结果浏览器缓存：localStorage 键 + 有效期 5 分钟（只存 ok / fail，不存 testing） */
+    /* Caché de pruebas en localStorage: 5 minutos, solo ok/fail, nunca testing */
     var CHAIN_TEST_CACHE_KEY = "warp.chain.test.cache.v1";
     var CHAIN_TEST_CACHE_TTL = 5 * 60 * 1000;
 
@@ -2832,7 +2594,6 @@
     var chainKeydownBound = false;
     var chainSortBound = false;
 
-    /* 拖拽排序（Pointer Events）：长按提起阈值 / 位移阈值 / 贴边自动滚动 / 浮卡避让 */
     var CHAIN_HOLD_MS = 420;
     var CHAIN_MOUSE_SLOP = 5;
     var CHAIN_TOUCH_SLOP = 10;
@@ -2840,17 +2601,13 @@
     var CHAIN_AUTOSCROLL_STEP = 16;
     var CHAIN_GHOST_OFFSET = 28;
     var CHAIN_FLIP_MS = 200;
-    /* 行内二次确认：点「删除」变「确定」，超过该时长未再点自动还原 */
     var CHAIN_DELETE_CONFIRM_MS = 4000;
 
-    /* 按压态：{pointerId, id, mode(mouse|touch), x0, y0, card, timer} */
     var chainPress = null;
-    /* 拖拽态：{id, fromIndex, slot, mode(mouse|touch|long|keyboard), pointerId, ghost, ox, oy, lastX, lastY, card, slotEl} */
     var chainDragState = null;
     var chainAutoScrollRaf = 0;
     var chainAnnounceTimer = 0;
 
-    /** 缓存链式管理相关 DOM（脚本位于 body 尾部，调用时节点已存在）。 */
     function cacheChainEls() {
         chainEl = {
             panel: $("chain-panel"),
@@ -2904,7 +2661,6 @@
         return err && err.message ? err.message : String(err);
     }
 
-    /** 取 Version 最后一段数字；非数字 / 缺失返回 0。 */
     function chainBuildNumber(raw) {
         if (typeof raw !== "string") return 0;
         var parts = raw.split(".");
@@ -2914,7 +2670,6 @@
         return isFinite(num) ? num : 0;
     }
 
-    /** 构造小图标节点（与 toast 用法一致，避免 innerHTML）。 */
     function chainIcon(id) {
         var svg = document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("class", "icon");
@@ -2925,20 +2680,17 @@
         return svg;
     }
 
-    /** 版本达标后启用面板：移除 hidden 并加载列表（此前不得发任何链式请求）。 */
     function enableChainPanel() {
         if (state.chain.enabled) return;
         state.chain.enabled = true;
         if (chainEl.panel) chainEl.panel.hidden = false;
-        // 列表到位前先按空态展示：摘要行整行隐藏，避免与 #chain-empty 出现两句同义文案
         if (chainEl.meta) chainEl.meta.hidden = true;
         log("Gestión de nodos encadenados activada (versión del servidor " + (state.chain.version || "desconocida") + ")", "info");
         loadChainList();
     }
 
-    /* ---------- 测试结果缓存（localStorage，5 分钟有效期） ---------- */
+    /* ------------------------------ Caché de pruebas (localStorage, 5 minutos) ------------------------------ */
 
-    /** 读取缓存映射；localStorage 不可用 / 内容损坏 / 非普通对象一律降级为空映射（不抛错）。 */
     function chainCacheReadAll() {
         try {
             if (!window || !window.localStorage) return {};
@@ -2957,16 +2709,9 @@
             if (!window || !window.localStorage) return;
             window.localStorage.setItem(CHAIN_TEST_CACHE_KEY, JSON.stringify(map || {}));
         } catch (e) {
-            /* 隐私模式 / 配额不足：缓存仅在本次内存生效 */
         }
     }
 
-    /**
-     * 把一条缓存记录归一化成测试状态；超过 5 分钟有效期、时间戳异常或结构非法返回 null。
-     * @param {any} entry 缓存条目 {ts, status}
-     * @param {number} [now] 当前时间戳（毫秒），缺省取 Date.now()
-     * @returns {object|null} 可用的测试状态（仅 ok / fail）
-     */
     function chainCacheEntryStatus(entry, now) {
         if (!entry || typeof entry !== "object") return null;
         var ts = Number(entry.ts);
@@ -2983,7 +2728,6 @@
                 error: "",
                 ip: typeof st.ip === "string" ? st.ip : "",
                 country: typeof st.country === "string" ? st.country : "",
-                /* 旧缓存条目没有 geo 字段：缺失按空串处理，卡片自动降级为「只有 IP」 */
                 countryCode: typeof st.countryCode === "string" ? st.countryCode : "",
                 city: typeof st.city === "string" ? st.city : ""
             };
@@ -2994,7 +2738,6 @@
         return null;
     }
 
-    /** 把一次测试结果写入缓存（仅 ok / fail；testing 状态不缓存）。 */
     function chainCacheStoreResult(id, status) {
         if (!id || !status) return;
         if (status.state !== "ok" && status.state !== "fail") return;
@@ -3021,7 +2764,6 @@
         chainCacheSaveAll(map);
     }
 
-    /** 删除单个节点的缓存（节点被删除时调用）。 */
     function chainCacheDrop(id) {
         if (!id) return;
         var map = chainCacheReadAll();
@@ -3030,7 +2772,7 @@
         chainCacheSaveAll(map);
     }
 
-    /* ---------- 已添加节点列表 ---------- */
+    /* ------------------------------ Lista de nodos agregados ------------------------------ */
 
     function findChainNodeById(id) {
         for (var i = 0; i < state.chain.nodes.length; i += 1) {
@@ -3039,11 +2781,6 @@
         return null;
     }
 
-    /**
-     * 节点测试状态 → 展示信息（供状态 chip、aria-label、title 共用）。
-     * 语义约定：ms 是 Cloudflare 边缘节点到代理的探测耗时，只表示可用性，不代表实际速度。
-     * @param {object} node 链式节点
-     */
     function chainStatusInfo(node) {
         var st = node && node.id ? state.chain.statuses[node.id] : null;
         if (!st || st.state === "idle") {
@@ -3074,11 +2811,9 @@
             };
         }
         var reason = st.error ? String(st.error) : "La verificación falló";
-        /* 卡片 chip 只写「不可用」，完整原因交给 title / aria-label，避免撑宽标签行 */
         return { state: "fail", text: "No disponible", cls: "is-danger", full: "No disponible: " + reason };
     }
 
-    /** 卡片读屏文案：位次 + 名称 + 状态全文 + 键盘排序提示。 */
     function chainCardAria(node, index) {
         var info = chainStatusInfo(node);
         var pos = (typeof index === "number" && index >= 0 ? index : 0) + 1;
@@ -3086,11 +2821,6 @@
             + ". Pulsa Espacio o Enter para tomarlo y cambiar el orden";
     }
 
-    /**
-     * 落地 IP 胶囊（点击复制）。
-     * @param {string} ip /api/check 返回的落地出口 IP
-     * @returns {HTMLElement}
-     */
     function chainIpPill(ip) {
         var text = String(ip || "");
         var btn = document.createElement("button");
@@ -3115,7 +2845,6 @@
         return btn;
     }
 
-    /** 落地地区徽标：[countryCode] 城市；三项全缺时返回 null（不占位）。 */
     function chainGeoNode(st) {
         if (!st) return null;
         if (!st.countryCode && !st.city && !st.country) return null;
@@ -3139,12 +2868,6 @@
         return wrap;
     }
 
-    /**
-     * 落地 IP 行（链式卡片 / CM 条目共用）：可用且有 ip → 胶囊；其余按状态给占位文案。
-     * @param {HTMLElement} wrap 容器（会被清空后重建）
-     * @param {object|null} st 测试状态
-     * @param {string} [pendingText] 未测试 / 待验证时的占位文案
-     */
     function chainFillIpLine(wrap, st, pendingText) {
         if (!wrap) return;
         wrap.textContent = "";
@@ -3180,11 +2903,6 @@
         wrap.appendChild(idle);
     }
 
-    /**
-     * 卡片第二行：落地 IP 胶囊（+ 地区徽标）；未测试 / 测试中 / 不可用给三态占位。
-     * @param {HTMLElement} wrap .chain-card-meta 容器（会被清空后重建）
-     * @param {object} node 链式节点
-     */
     function chainFillCardMeta(wrap, node) {
         if (!wrap) return;
         var st = node && node.id ? state.chain.statuses[node.id] : null;
@@ -3195,7 +2913,6 @@
         }
     }
 
-    /** 点击落地 IP 胶囊：复制到剪贴板并给出「已复制」反馈（剪贴板不可用也不报错）。 */
     function chainCopyIp(btn) {
         if (!btn) return;
         var ip = btn.getAttribute("data-ip") || "";
@@ -3203,10 +2920,9 @@
         try {
             if (typeof navigator !== "undefined" && navigator && navigator.clipboard && navigator.clipboard.writeText) {
                 var pr = navigator.clipboard.writeText(ip);
-                if (pr && typeof pr.catch === "function") pr.catch(function () { /* 剪贴板不可用时仍给出复制反馈 */ });
+                if (pr && typeof pr.catch === "function") pr.catch(function () { });
             }
         } catch (e) {
-            /* 忽略：权限被拒 / 非安全上下文 */
         }
         if (btn.classList) btn.classList.add("is-copied");
         var key = null;
@@ -3229,7 +2945,6 @@
         toast("IP de salida copiada: " + ip, "ok");
     }
 
-    /** 单张卡片的局部刷新：状态 chip / 落地 IP 行 / 按钮可用性 / 读屏文案。 */
     function updateChainItem(node) {
         if (!node || !node.id) return;
         var refs = state.chain.itemEls[node.id];
@@ -3239,7 +2954,6 @@
             setClass(refs.status, "chip chain-status " + info.cls);
             refs.status.setAttribute("title", info.full);
             refs.status.setAttribute("aria-label", info.full);
-            /* 状态图标可能是圆点或 spinner：整组重建保证切换干净 */
             refs.status.textContent = "";
             var lead = document.createElement("span");
             lead.className = info.spin ? "chip-spin" : "chip-dot";
@@ -3264,7 +2978,6 @@
         var total = nodes.length;
         var removedCount = Array.isArray(state.chain.removed) ? state.chain.removed.length : 0;
         if (!total && !removedCount) {
-            // 空态由 #chain-empty 承载（图标 + 标题 + 描述），摘要整行隐藏以避免两句同义文案叠加
             if (chainEl.meta) chainEl.meta.hidden = true;
             chainEl.summary.hidden = true;
             chainEl.summary.textContent = "Todavía no agregaste nodos de salida encadenados";
@@ -3288,9 +3001,8 @@
         chainEl.summary.textContent = text;
     }
 
-    /* ---------- 拖拽排序（Pointer Events：长按提起 / 鼠标位移 / 键盘 / FLIP / 落位槽 / HUD） ---------- */
+    /* ---------- Ordenar arrastrando (Pointer Events) ---------- */
 
-    /** 事件目标是否落在按钮 / 链接 / 表单控件上（这些位置按下时不允许起拖）。 */
     function chainIsControlTarget(target) {
         if (!target) return false;
         if (typeof target.closest === "function") {
@@ -3299,7 +3011,6 @@
         return false;
     }
 
-    /** 拖拽手柄：sprite 图标 i-grip（6 点，颜色继承 currentColor）。 */
     function chainDragHandle() {
         var wrap = document.createElement("span");
         wrap.className = "chain-drag";
@@ -3315,7 +3026,6 @@
         return wrap;
     }
 
-    /** 节点在 state.chain.nodes 中的下标；找不到返回 -1。 */
     function chainIndexOfNodeId(id) {
         var nodes = Array.isArray(state.chain.nodes) ? state.chain.nodes : [];
         for (var i = 0; i < nodes.length; i += 1) {
@@ -3324,14 +3034,12 @@
         return -1;
     }
 
-    /** 按 data-chain-id 找卡片元素。 */
     function chainCardElById(id) {
         if (!chainEl.list || !id || typeof chainEl.list.querySelector !== "function") return null;
         var safe = String(id).replace(/["\\]/g, "");
         return chainEl.list.querySelector('.chain-card[data-chain-id="' + safe + '"]');
     }
 
-    /** 列表里当前可见的卡片（排除被拖走的隐藏卡片与落位槽）。 */
     function chainVisibleCards() {
         var out = [];
         if (!chainEl.list) return out;
@@ -3343,7 +3051,6 @@
                 ? node.classList.contains("chain-card")
                 : String(node.className || "").indexOf("chain-card") >= 0;
             if (!isCard) continue;
-            /* 已删除待撤回的灰卡不参与拖拽 / 落位计算 / FLIP */
             if (node.classList && typeof node.classList.contains === "function" && node.classList.contains("is-removed")) continue;
             if (typeof node.getAttribute !== "function" || !node.getAttribute("data-chain-id")) continue;
             out.push(node);
@@ -3351,10 +3058,6 @@
         return out;
     }
 
-    /**
-     * 布局坐标（视口坐标系）：offsetLeft/offsetTop 不含 CSS transform，
-     * 避免 FLIP 动画进行中读到「动画中间位置」而误判落点。
-     */
     function chainLayoutRect(el) {
         if (!el || !chainEl.list) return null;
         var baseLeft = 0;
@@ -3387,7 +3090,6 @@
         return map;
     }
 
-    /** FLIP 让位动画：位移差用 transform 补间，200ms cubic-bezier(.2,.8,.2,1)。 */
     function chainPlayFlip(first) {
         if (!first || chainReduceMotion()) return;
         var cards = chainVisibleCards();
@@ -3407,13 +3109,11 @@
                         { duration: CHAIN_FLIP_MS, easing: "cubic-bezier(.2,.8,.2,1)" }
                     );
                 } catch (e) {
-                    /* 动画不可用：直接落在新位置 */
                 }
             }
         }
     }
 
-    /** 列表网格列数（桩环境 / 取值失败一律按单列处理）。 */
     function chainGridCols() {
         try {
             if (typeof window === "undefined" || typeof window.getComputedStyle !== "function") return 1;
@@ -3432,13 +3132,6 @@
         return 0;
     }
 
-    /**
-     * 按指针位置算落位槽下标（其余卡片序列中的插入位置）。
-     * 行优先分组：单列按纵向中线（上半插前 / 下半插后）；多列行内按横向中线。
-     * @param {number} x 视口坐标 X
-     * @param {number} y 视口坐标 Y
-     * @returns {number} 插入下标
-     */
     function chainComputeSlot(x, y) {
         var cards = chainVisibleCards();
         if (!cards.length) return 0;
@@ -3510,7 +3203,6 @@
         return chainSlotIndexOf(items, lastItem.id) + 1;
     }
 
-    /** 落位槽内容：键盘模式「原位 / 移到 第 N 位 ↑ ↓」，鼠标触屏「放到这里 第 N 位 / 原位 · 松开放回此处」。 */
     function chainFillSlot(slotEl) {
         var d = chainDragState;
         if (!slotEl || !d) return;
@@ -3558,7 +3250,6 @@
         slotEl.appendChild(pos);
     }
 
-    /** 把落位槽插到列表网格里对应位置（被拖卡片此时已隐藏，槽位即预览位次）。 */
     function chainPositionSlot() {
         var d = chainDragState;
         if (!d || !d.slotEl || !chainEl.list) return;
@@ -3583,7 +3274,6 @@
         chainPositionSlot();
     }
 
-    /** 切换落位槽：记录旧布局 → 换位 → FLIP 让位 → 更新 HUD / 播报。 */
     function chainApplySlot(slot) {
         var d = chainDragState;
         if (!d) return;
@@ -3605,7 +3295,6 @@
         chainApplySlot(chainComputeSlot(x, y));
     }
 
-    /** 浮卡跟随指针 / 手指（触屏时卡片底边在触点上方 28px）。 */
     function chainMoveGhost(x, y) {
         var d = chainDragState;
         if (!d || !d.ghost) return;
@@ -3614,11 +3303,10 @@
         try {
             d.ghost.style.transform = "translate3d(" + gx + "px," + gy + "px,0) rotate(1.2deg) scale(1.02)";
         } catch (e) {
-            /* 忽略 */
         }
     }
 
-    /* ---------- 环境能力（桩 / 老浏览器一律降级，不抛错） ---------- */
+    /* ---------- Capacidades del entorno (degradar sin lanzar errores) ---------- */
 
     function chainRequestFrame(fn) {
         try {
@@ -3626,7 +3314,6 @@
                 return window.requestAnimationFrame(fn);
             }
         } catch (e) {
-            /* 忽略 */
         }
         return 0;
     }
@@ -3637,7 +3324,6 @@
                 window.cancelAnimationFrame(handle);
             }
         } catch (e) {
-            /* 忽略 */
         }
     }
 
@@ -3656,7 +3342,6 @@
                 navigator.vibrate(ms);
             }
         } catch (e) {
-            /* 不支持震动的环境 */
         }
     }
 
@@ -3665,7 +3350,6 @@
             var root = document.documentElement;
             if (root && root.style && typeof root.style.setProperty === "function") root.style.setProperty(name, value);
         } catch (e) {
-            /* 忽略 */
         }
     }
 
@@ -3674,11 +3358,9 @@
             var root = document.documentElement;
             if (root && root.style && typeof root.style.removeProperty === "function") root.style.removeProperty(name);
         } catch (e) {
-            /* 忽略 */
         }
     }
 
-    /** 贴边自动滚动：距视口上下边 76px 内每帧最多滚 16px，并重算落点。 */
     function chainAutoScrollTick() {
         var d = chainDragState;
         if (!d || d.mode === "keyboard") {
@@ -3697,7 +3379,6 @@
             try {
                 window.scrollBy(0, dy);
             } catch (e) {
-                /* 忽略 */
             }
             chainUpdateSlotFromPointer(d.lastX, d.lastY);
         }
@@ -3717,7 +3398,7 @@
         }
     }
 
-    /* ---------- 读屏播报 / 排序 HUD ---------- */
+    /* ------------------------------ Avisos para lector de pantalla / HUD de orden ------------------------------ */
 
     function chainAnnounce(text) {
         if (!chainEl.srLive) return;
@@ -3747,7 +3428,6 @@
         return span;
     }
 
-    /** 排序 HUD：拖动图标 + 节点名 + 位次 pill + 操作提示（按输入方式切换）。 */
     function chainUpdateHud() {
         var hud = chainEl.sortHud;
         var d = chainDragState;
@@ -3784,9 +3464,8 @@
         if (hud.classList) hud.classList.add("is-on");
     }
 
-    /* ---------- 按压态 / 起拖 / 结束 ---------- */
+    /* ------------------------------ Presión / inicio y fin del arrastre ------------------------------ */
 
-    /** 是否允许对某节点起拖（测试中 / 全部测试 / 保存顺序中一律禁止）。 */
     function chainCanStartSort(node) {
         if (!state.chain.enabled) return false;
         if (state.chain.testingAll || state.chain.reordering) return false;
@@ -3805,7 +3484,6 @@
         chainPress = null;
     }
 
-    /** 列表 pointerdown：卡片非按钮区按下 → 进入按压态（触屏 / 鼠标都支持长按提起）。 */
     function chainOnPointerDown(ev) {
         if (!ev || chainDragState || chainPress) return;
         if (!state.chain.enabled) return;
@@ -3845,12 +3523,6 @@
         }
     }
 
-    /**
-     * 从按压态进入拖拽：造浮卡 + 落位槽、隐藏被拖卡片、FLIP 让位、露出 HUD。
-     * @param {number} x 起拖点 X（指针 / 触点）
-     * @param {number} y 起拖点 Y
-     * @param {"mouse"|"touch"|"long"} dragMode 触发方式
-     */
     function chainStartDragFromPress(x, y, dragMode) {
         var p = chainPress;
         if (!p || chainDragState) return;
@@ -3860,7 +3532,7 @@
             return;
         }
         if (p.timer) {
-            try { window.clearTimeout(p.timer); } catch (e) { /* 忽略 */ }
+            try { window.clearTimeout(p.timer); } catch (e) { }
             p.timer = 0;
         }
         chainPress = null;
@@ -3878,7 +3550,6 @@
         var ox = layoutW / 2;
         var oy = layoutH / 2;
         if (dragMode === "touch" || dragMode === "long") {
-            /* 卡片悬在触点上方 28px、水平居中，避免手指遮挡 */
             ox = layoutW / 2;
             oy = layoutH + CHAIN_GHOST_OFFSET;
         } else if (rect) {
@@ -3894,7 +3565,6 @@
                     ghost.classList.add("drag-ghost");
                 }
                 ghost.removeAttribute("tabindex");
-                /* 浮卡是克隆体：去掉 data-chain-id，避免被列表查询 / 测试选择器误认成卡片 */
                 ghost.removeAttribute("data-chain-id");
                 ghost.setAttribute("data-chain-ghost", "true");
                 ghost.setAttribute("aria-hidden", "true");
@@ -3908,7 +3578,6 @@
                 ghost = null;
             }
         }
-        /* 落位槽与「被拖卡片」等高：原位槽接替卡片时不引起下方卡片跳动 */
         chainSetRootVar("--slot-h", layoutH + "px");
         chainDragState = {
             id: p.id,
@@ -3931,7 +3600,6 @@
         chainPlayFlip(first);
         chainUpdateHud();
         if (dragMode === "touch" || dragMode === "long") chainVibrate(12);
-        /* 提起动画：下一帧把浮卡摆到倾斜 1.2° / 放大 1.02 的「提起」姿态 */
         var dragRef = chainDragState;
         chainRequestFrame(function () {
             if (chainDragState === dragRef) chainMoveGhost(x, y);
@@ -3942,7 +3610,6 @@
             + (fromIndex + 1) + ". Suelta para colocar; Esc para cancelar");
     }
 
-    /** 键盘提起（卡片聚焦后 Space / Enter）：不造浮卡，只出落位槽 + HUD。 */
     function chainStartKeyboardDrag(id, index) {
         if (chainDragState || chainPress) return;
         var node = findChainNodeById(id);
@@ -3984,10 +3651,6 @@
         chainAnnounce("Posición " + (next + 1) + "" + (next === d.fromIndex ? ", posición original" : ""));
     }
 
-    /**
-     * 结束拖拽：清理浮卡 / 落位槽 / 状态类；有变化才提交保存，否则无变更。
-     * @param {boolean} commit 是否提交新顺序（Esc / pointercancel 传 false）
-     */
     function chainFinishDrag(commit) {
         var d = chainDragState;
         if (!d) return;
@@ -4027,7 +3690,6 @@
             nextNodes.splice(slot, 0, moved);
             var pendingCommit = chainCommitOrder(prevNodes, nextNodes, moved.id);
             if (d.mode === "keyboard" && pendingCommit && typeof pendingCommit.then === "function") {
-                /* 保存成功后列表会重渲染：等它落定再把焦点还给该卡片 */
                 pendingCommit.then(function () {
                     chainFocusCard(d.id);
                 }, function () {
@@ -4039,18 +3701,16 @@
         if (d.mode === "keyboard") chainFocusCard(d.id);
     }
 
-    /** 键盘排序结束后把焦点还给指定卡片。 */
     function chainFocusCard(id) {
         var el = chainCardElById(id);
         if (!el || typeof el.focus !== "function") return;
         try {
             el.focus({ preventScroll: true });
         } catch (e) {
-            try { el.focus(); } catch (e2) { /* 忽略 */ }
+            try { el.focus(); } catch (e2) { }
         }
     }
 
-    /** 窗口 pointermove：按压态阈值判定（触屏位移 > 10px 取消 / 鼠标位移 > 5px 立即起拖）。 */
     function chainOnPointerMove(ev) {
         if (!ev) return;
         if (chainPress && ev.pointerId === chainPress.pointerId) {
@@ -4094,7 +3754,6 @@
         if (d && d.mode !== "keyboard" && ev.pointerId === d.pointerId) chainFinishDrag(false);
     }
 
-    /** 触屏拖拽激活期间阻止页面滚动。 */
     function chainOnTouchMove(ev) {
         var d = chainDragState;
         if (d && (d.mode === "touch" || d.mode === "long") && ev && typeof ev.preventDefault === "function") {
@@ -4102,7 +3761,6 @@
         }
     }
 
-    /** 卡片区一律屏蔽系统右键 / 长按菜单（避免与长按提起冲突）。 */
     function chainOnContextMenu(ev) {
         if (!ev) return;
         var t = ev.target;
@@ -4111,7 +3769,6 @@
         }
     }
 
-    /** 列表 keydown：卡片聚焦后 Space / Enter 提起（阻止冒泡，避免被同一事件立即确认）。 */
     function chainOnListKeydown(ev) {
         if (!ev || chainDragState || chainPress) return;
         if (ev.key !== " " && ev.key !== "Enter" && ev.key !== "Spacebar") return;
@@ -4130,7 +3787,6 @@
         chainStartKeyboardDrag(id, index);
     }
 
-    /** 全局 keydown：拖拽中的方向键 / 确认 / 取消；按压态 Esc 取消。 */
     function chainOnKeydown(ev) {
         if (!ev) return;
         var d = chainDragState;
@@ -4161,14 +3817,6 @@
         }
     }
 
-    /**
-     * 乐观更新界面顺序并 PATCH /api/chain 保存完整 id 顺序；失败回滚旧顺序并提示。
-     * 成功时弹带「撤销」的 toast（撤销 = 把旧顺序重新提交保存）。
-     * @param {object[]} prevNodes 拖拽前顺序
-     * @param {object[]} nextNodes 新顺序
-     * @param {string} [movedId] 被移动的节点 id（用于 toast 与落点脉冲；撤销时留空）
-     * @returns {Promise<boolean>} 是否保存成功
-     */
     async function chainCommitOrder(prevNodes, nextNodes, movedId) {
         if (!state.chain.enabled) return false;
         if (state.chain.testingAll || state.chain.reordering) return false;
@@ -4211,7 +3859,6 @@
         return false;
     }
 
-    /** 撤销排序：把旧顺序重新提交保存，成功后再提示「已撤销排序」。 */
     function chainUndoOrder(currentNodes, targetNodes) {
         if (state.chain.testingAll || state.chain.reordering) return;
         var pending = chainCommitOrder(currentNodes, targetNodes, "");
@@ -4219,7 +3866,6 @@
             pending.then(function (ok) {
                 if (ok) toast("Orden anterior restablecido", "ok");
             }, function () {
-                /* chainCommitOrder 内部已处理失败提示 */
             });
         }
     }
@@ -4260,7 +3906,6 @@
         top.appendChild(source);
 
         if (node.username) {
-            /* 账密认证：仅钥匙图标的小方块，语义交给 title / aria-label */
             var authTag = document.createElement("span");
             authTag.className = "tag-src is-auth";
             authTag.setAttribute("title", "Autenticación con usuario y contraseña configurada");
@@ -4347,16 +3992,10 @@
             chainEl.list.appendChild(buildChainItem(node, displayIndex));
             displayIndex += 1;
         }
-        /* 已删除待撤回的灰卡：按删除前的位置注入（不参与排序 / 不写入 itemEls） */
         chainInjectRemovedCards();
         updateChainSummary();
     }
 
-    /**
-     * 读取链式节点列表（仅 enabled 后调用）。回填 5 分钟内有效的本地测试缓存，首次加载自动测试未缓存节点。
-     * @returns {Promise<boolean>} 是否成功读到服务端列表（网络异常 / 响应非法 / 未启用时为 false）；
-     *                             调用方据此决定提示文案，现有调用点可忽略返回值
-     */
     async function loadChainList() {
         if (!state.chain.enabled) return false;
         var r;
@@ -4386,7 +4025,6 @@
         }
         state.chain.statuses = nextStatuses;
 
-        /* 缓存清理：已删除节点的缓存随加载丢弃，过期条目一并丢掉 */
         var cacheMap = chainCacheReadAll();
         var now = Date.now();
         var cacheChanged = false;
@@ -4399,14 +4037,12 @@
         }
         if (cacheChanged) chainCacheSaveAll(cacheMap);
 
-        /* 回填缓存：本次会话已有结果（含测试中）的节点保留现状，其余用 5 分钟内有效缓存回填 */
         var pending = [];
         var cachedCount = 0;
         for (var n = 0; n < state.chain.nodes.length; n += 1) {
             var item = state.chain.nodes[n];
             if (!item || !item.id) continue;
             var cur = state.chain.statuses[item.id];
-            /* 本次会话已有状态（含测试中）的节点保留现状，不用缓存覆盖 */
             if (cur) continue;
             var cached = chainCacheEntryStatus(cacheMap[item.id], now);
             if (cached) {
@@ -4418,7 +4054,6 @@
         }
         renderChainList();
 
-        /* 首次访问自动测试：只在本次页面生命周期的首次加载触发一次（后续增删触发的加载不再自动测） */
         if (!state.chain.autoTested) {
             state.chain.autoTested = true;
             if (pending.length > 0) {
@@ -4430,7 +4065,6 @@
         return true;
     }
 
-    /** 单次重试间隔（毫秒）；定时器不可用时立即继续。 */
     function chainRetryDelay(ms) {
         return new Promise(function (resolve) {
             try {
@@ -4441,11 +4075,6 @@
         });
     }
 
-    /**
-     * 调用一次 /api/check。
-     * 返回 {ok, retry, status}：网络异常 / 5xx / 业务失败（200 且 success:false）可重试；
-     * 请求体非法（400）与会话失效（401，api() 已触发跳转）属确定性失败，不再重试。
-     */
     async function chainCheckOnce(node) {
         var r = null;
         try {
@@ -4482,13 +4111,6 @@
         return { ok: false, retry: !deterministic, status: { state: "fail", ms: 0, error: err } };
     }
 
-    /**
-     * 单节点测试入口：同一节点已有测试在途时复用同一个 Promise，避免单节点测试与「全部测试」
-     * 并发打同一节点，导致后返回的结果覆盖先返回的状态与缓存。
-     * @param {object} node 链式节点
-     * @param {boolean} notify 是否弹 toast
-     * @returns {Promise<boolean>} 是否可用
-     */
     function testChainNode(node, notify) {
         if (!node || !node.id) return Promise.resolve(false);
         var running = state.chain.inflight[node.id];
@@ -4502,14 +4124,6 @@
         return task;
     }
 
-    /**
-     * 对单个已保存节点做可用性测试：失败最多尝试 CHAIN_TEST_MAX_ATTEMPTS（3）次，
-     * 任一次成功即判可用，三次都失败才写入 fail（错误取最后一次失败原因）。
-     * 结果（ok / fail）写入 5 分钟 localStorage 缓存；notify=true 时弹 toast。
-     * @param {object} node 链式节点
-     * @param {boolean} notify 是否弹 toast
-     * @returns {Promise<boolean>} 是否可用
-     */
     async function runChainNodeTest(node, notify) {
         if (!node || !state.chain.enabled) return false;
         var attempt = 1;
@@ -4530,7 +4144,6 @@
             if (attempt >= CHAIN_TEST_MAX_ATTEMPTS) break;
             if (!findChainNodeById(node.id)) return false;
             attempt += 1;
-            /* 测试中状态带上重试次数，让用户感知正在重试（不写入缓存） */
             state.chain.statuses[node.id] = {
                 state: "testing", ms: 0, error: "", attempt: attempt, maxAttempts: CHAIN_TEST_MAX_ATTEMPTS
             };
@@ -4550,12 +4163,6 @@
         return ok;
     }
 
-    /**
-     * 批量测试节点（并发 ≤ CHAIN_TEST_ALL_WORKERS）；auto=true 为首次加载自动测试：
-     * 不弹打扰式 toast，仅在运行日志里记录完成结果。
-     * @param {object[]} nodes 待测试节点
-     * @param {{auto?: boolean}} [opts]
-     */
     async function runChainTestBatch(nodes, opts) {
         var options = opts || {};
         var auto = !!options.auto;
@@ -4597,7 +4204,6 @@
         if (!auto) toast("Prueba terminada: disponibles " + okCount + "/" + total, okCount > 0 ? "ok" : "err");
     }
 
-    /** 全部测试：忽略缓存强制重测全部已添加节点（并发 ≤ 4）。 */
     async function testAllChainNodes() {
         if (!state.chain.enabled) return;
         if (state.chain.testingAll) {
@@ -4612,9 +4218,8 @@
         await runChainTestBatch(nodes, { auto: false });
     }
 
-    /* ---------- 删除：行内二次确认（删除 → 确定）→ 灰卡保留 → 撤回图标恢复 ---------- */
+    /* ---------- Borrar: confirmación en la fila, tarjeta gris y deshacer ---------- */
 
-    /** 把某节点的删除按钮还原为默认「删除」样式（红色描边 + i-trash）。 */
     function chainResetDeleteButton(id) {
         var refs = state.chain.itemEls[id];
         if (!refs || !refs.btnDel) return;
@@ -4630,7 +4235,6 @@
         if (node) btn.setAttribute("aria-label", "Eliminar " + String(node.name || ""));
     }
 
-    /** 把某节点的删除按钮切换为确认态「确定」（红色实心 + i-check）。 */
     function chainSetDeleteBtnConfirm(node) {
         var refs = node && node.id ? state.chain.itemEls[node.id] : null;
         if (!refs || !refs.btnDel) return;
@@ -4645,10 +4249,9 @@
         btn.setAttribute("aria-label", "Confirmar la eliminación de " + String(node.name || ""));
     }
 
-    /** 取消「确定」二次确认态（复位按钮并清除定时器）。 */
     function chainClearDeleteConfirm() {
         if (state.chain.confirmDeleteTimer) {
-            try { window.clearTimeout(state.chain.confirmDeleteTimer); } catch (e) { /* 忽略 */ }
+            try { window.clearTimeout(state.chain.confirmDeleteTimer); } catch (e) { }
             state.chain.confirmDeleteTimer = 0;
         }
         var id = state.chain.confirmDeleteId;
@@ -4657,10 +4260,6 @@
         chainResetDeleteButton(id);
     }
 
-    /**
-     * 点击「删除」按钮：第一次只把按钮变「确定」（不发请求，4s 未再点自动还原）；
-     * 第二次点击「确定」才真正删除。
-     */
     function chainOnDeleteClick(node) {
         if (!state.chain.enabled || !node || !node.id) return;
         if (chainDragState || chainPress) return;
@@ -4682,10 +4281,6 @@
         deleteChainNode(node);
     }
 
-    /**
-     * 真正删除节点：发 DELETE 到后端；成功后**不从列表移除**，而是转为「已删除待撤回」灰卡。
-     * 待撤回信息只保存在当前页面内存（state.chain.removed），刷新页面后自然消失。
-     */
     async function deleteChainNode(node) {
         if (!state.chain.enabled || !node || !node.id) return;
         var idx = chainIndexOfNodeId(node.id);
@@ -4711,7 +4306,6 @@
             updateChainItem(node);
             return;
         }
-        /* 后端已删：前端保留为灰卡（可撤回），不调用 loadChainList（避免灰卡被清掉） */
         var curIdx = chainIndexOfNodeId(node.id);
         if (curIdx < 0) curIdx = idx;
         var st = state.chain.statuses[node.id] || null;
@@ -4732,7 +4326,6 @@
         renderCmList();
     }
 
-    /** 把已删除待撤回的灰卡按原位置注入列表（不参与拖拽 / 落位计算 / itemEls）。 */
     function chainInjectRemovedCards() {
         if (!chainEl.list) return;
         var removed = Array.isArray(state.chain.removed) ? state.chain.removed : [];
@@ -4751,7 +4344,6 @@
         }
     }
 
-    /** 构建「已删除待撤回」灰卡：整卡灰显、不可拖 / 不可测 / 不可复制，仅保留撤回图标按钮。 */
     function buildRemovedChainCard(entry) {
         var node = entry && entry.node ? entry.node : null;
         if (!node || !node.id) return null;
@@ -4760,7 +4352,6 @@
         item.setAttribute("data-chain-id", node.id);
         item.setAttribute("data-chain-removed", "1");
         item.setAttribute("role", "listitem");
-        /* 注意：不能在整卡上设 aria-disabled="true"——会传播给卡片内仍可用的「撤回」按钮，导致读屏 / 自动化把撤回也当成禁用 */
         item.setAttribute("aria-label", "Se eliminó «" + String(node.name || "") + "»; pulsa el botón Deshacer para restaurarlo");
         var handle = chainDragHandle();
         if (handle.removeAttribute) handle.removeAttribute("title");
@@ -4809,7 +4400,6 @@
             var geo = chainGeoNode(st);
             if (geo) meta.appendChild(geo);
         }
-        /* 灰卡里的复制胶囊不可点 */
         var metaBtns = typeof meta.querySelectorAll === "function" ? meta.querySelectorAll("button") : [];
         for (var mb = 0; mb < metaBtns.length; mb += 1) {
             metaBtns[mb].disabled = true;
@@ -4875,10 +4465,6 @@
         return item;
     }
 
-    /**
-     * 撤回删除：用原节点数据重新 POST /api/chain 恢复（custom 会由后端重新验证；cm 用去掉尾部序号的名字作 baseName）。
-     * 成功后按原位置插回 state.chain.nodes 并沿用已保存的测试状态；非末尾时再 PATCH 顺序回到原位。
-     */
     async function restoreChainNode(entry) {
         if (!state.chain.enabled || !entry || !entry.node || entry.restoring) return;
         var node = entry.node;
@@ -4941,8 +4527,6 @@
         toast("Se restauró «" + saved.name + "»", "ok");
         renderChainList();
         renderCmList();
-        /* 后端把恢复的节点追加在末尾：不在末尾时 PATCH 顺序回到原位置；
-           PATCH 失败时必须从服务端重新对齐（节点回到末尾），否则面板顺序与订阅 YAML 长期不一致 */
         if (pos < state.chain.nodes.length - 1) {
             var order = [];
             for (var i = 0; i < state.chain.nodes.length; i += 1) order.push(state.chain.nodes[i].id);
@@ -4958,8 +4542,6 @@
                 patchFailed = true;
             }
             if (patchFailed) {
-                /* loadChainList 只重写 state.chain.nodes / statuses，待撤回卡片逻辑不受影响；
-                   先对齐再提示：读失败时面板仍停在本地顺序，提示文案必须如实反映 */
                 var synced = await loadChainList();
                 renderCmList();
                 toast(synced ? "No se pudo guardar el orden; la lista se actualizó con el orden del servidor" : "No se pudo guardar el orden ni actualizar la lista; recarga la página manualmente", "err");
@@ -4967,9 +4549,8 @@
         }
     }
 
-    /* ---------- 校验 / 提示工具（表单） ---------- */
+    /* ------------------------------ Validación y avisos del formulario ------------------------------ */
 
-    /** 节点名形态 / 重名检查（与后端一致的规则）；返回错误文案或空串。 */
     function chainNameErrorText(name) {
         var text = String(name || "").trim();
         if (!text) return "";
@@ -4980,7 +4561,7 @@
             if (text === CHAIN_WARP_LABELS[j]) return "Ese nombre entra en conflicto con el nombre de un nodo WARP";
         }
         if (CHAIN_WARP_NAME_RE.test(text)) return "Ese nombre entra en conflicto con el formato de nombre de los nodos WARP (<protocolo>-<número>)";
-        if (CHAIN_VPNGATE_NAME_RE.test(text)) return "Ese nombre entra en conflicto con el formato de nombre de los nodos VPN Gate (termina en -住宅-<número> / -机房-<número>)";
+        if (CHAIN_VPNGATE_NAME_RE.test(text)) return "Ese nombre entra en conflicto con el formato de nombre de los nodos VPN Gate (termina en -residencial-<número> / -centro de datos-<número>)";
         for (var k = 0; k < state.chain.nodes.length; k += 1) {
             var node = state.chain.nodes[k];
             if (node && node.name === text) return "Ya existe un nodo encadenado con ese nombre";
@@ -4993,7 +4574,6 @@
         return /^[A-Za-z0-9._:\-]+$/.test(host);
     }
 
-    /** 校验自定义表单里的代理字段（不含名称）；返回 {error, payload}。 */
     function collectCustomProxy() {
         var protocol = chainEl.protocol ? String(chainEl.protocol.value || "").toLowerCase() : "";
         if (protocol !== "socks5" && protocol !== "http" && protocol !== "https") return { error: "Selecciona el protocolo del proxy" };
@@ -5072,7 +4652,6 @@
         chainEl.protocolHint.hidden = protocol !== "https";
     }
 
-    /** 预览里的 host 形态：IPv6 自动补方括号（仅用于预览，不回写输入框）。 */
     function chainPreviewHost(raw) {
         var host = String(raw || "").trim();
         if (!host) return "";
@@ -5081,7 +4660,6 @@
         return host;
     }
 
-    /** 实时解析预览：protocol://host:port；未填完整用占位符，账密不成对时警示。 */
     function chainRenderPreview() {
         if (!chainEl.previewCode) return;
         var protocol = chainEl.protocol ? String(chainEl.protocol.value || "").toLowerCase() : "socks5";
@@ -5102,7 +4680,6 @@
         }
     }
 
-    /** 同步密码显隐按钮：图标、aria-label 与 aria-pressed 跟随密码框类型。 */
     function chainSyncPassToggle() {
         if (!chainEl.passToggle || !chainEl.password) return;
         var showing = chainEl.password.type === "text";
@@ -5112,7 +4689,6 @@
         if (use) use.setAttribute("href", showing ? "#i-eye-off" : "#i-eye");
     }
 
-    /** 用户名与密码是否只填了一个（前端即时提示与禁用「可用性验证」）。 */
     function chainCredentialsMismatch() {
         var username = chainEl.username ? chainEl.username.value.trim() : "";
         var password = chainEl.password ? chainEl.password.value : "";
@@ -5133,7 +4709,6 @@
         if (chainEl.btnCheckText) chainEl.btnCheckText.textContent = state.chain.verifying ? "Verificando…" : "Verificar disponibilidad";
     }
 
-    /** 任意表单字段变化：作废进行中的验证结果并禁用「添加」。 */
     function onChainFormInput() {
         state.chain.verifyToken += 1;
         state.chain.verifying = false;
@@ -5147,7 +4722,7 @@
         chainUpdateCheckButton();
     }
 
-    /* ---------- 弹窗开关 / 模式切换 ---------- */
+    /* ------------------------------ Ventana y cambio de modo ------------------------------ */
 
     function resetChainCustomForm() {
         if (chainEl.name) chainEl.name.value = "";
@@ -5204,7 +4779,7 @@
         document.body.classList.add("modal-open");
         window.setTimeout(function () {
             if (chainEl.name && typeof chainEl.name.focus === "function") {
-                try { chainEl.name.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                try { chainEl.name.focus({ preventScroll: true }); } catch (e) { }
             }
         }, 60);
     }
@@ -5212,13 +4787,11 @@
     function closeChainModal() {
         if (!state.chain.modalOpen) return;
         state.chain.modalOpen = false;
-        // 丢弃进行中的验证（自定义 / CM 池），防止关闭后旧结果回写界面
         state.chain.verifyToken += 1;
         state.chain.cmToken += 1;
         state.chain.verifying = false;
         state.chain.cmLoading = false;
         state.chain.cmLoadFailed = false;
-        // 清空 CM 池临时状态：下次打开弹窗切到 CM 标签时重新拉取并验证，避免残留「验证中…」
         state.chain.cmEntries = [];
         state.chain.cmEls = [];
         state.chain.cmEmptyEl = null;
@@ -5236,21 +4809,14 @@
             chainEl.modalBackdrop.classList.remove("is-open");
             window.setTimeout(function () {
                 if (!state.chain.modalOpen && chainEl.modalBackdrop) chainEl.modalBackdrop.hidden = true;
-                // 关闭后把焦点还给「添加代理」按钮，便于键盘用户继续操作
                 if (!state.chain.modalOpen && chainEl.btnAdd && document.contains(chainEl.btnAdd)) {
-                    try { chainEl.btnAdd.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+                    try { chainEl.btnAdd.focus({ preventScroll: true }); } catch (e) { }
                 }
             }, 180);
         }
         document.body.classList.remove("modal-open");
     }
 
-    /**
-     * 自定义代理验证成功的提示文案：可用 · CF 边缘节点 → 代理 N ms · 落地 IP <ip>（<国家> · <城市>）。
-     * 字段缺失时逐级降级（只显示 ip 或只显示 ms）；毫秒统一称「探测耗时」。
-     * @param {any} body /api/check 响应体
-     * @returns {string}
-     */
     function chainCheckOkText(body) {
         var b = body || {};
         var ms = Number(b.responseTime) || 0;
@@ -5266,7 +4832,7 @@
         return "Disponible · " + parts.join(" · ");
     }
 
-    /* ---------- 自定义代理：验证 / 添加 ---------- */
+    /* ------------------------------ Proxy personalizado: verificar y agregar ------------------------------ */
 
     async function onChainVerify() {
         if (state.chain.verifying || state.chain.submitting) return;
@@ -5319,7 +4885,6 @@
         }
         if (r && r.ok && r.body && r.body.success === true) {
             state.chain.checkPassed = true;
-            /* 服务端签发的验证凭据：带上后添加时免重复验证；缺失则为空串，后端会回退为重新验证 */
             state.chain.checkToken = r.body.verifyToken ? String(r.body.verifyToken) : "";
             chainSetCheckResult({ state: "ok", text: chainCheckOkText(r.body) });
         } else {
@@ -5395,14 +4960,8 @@
         chainUpdateCheckButton();
     }
 
-    /* ---------- CM 代理池 ---------- */
+    /* ------------------------------ Pool de proxies CM ------------------------------ */
 
-    /**
-     * 与原始地址 + 3 个镜像并发拉取文本，Promise.any 取先成功者并中止其余请求。
-     * @param {string} originalUrl 原始地址
-     * @param {string} [description] 日志里的资源描述
-     * @returns {Promise<string>}
-     */
     async function fetchWithAutoMirror(originalUrl, description) {
         var desc = description || "recurso";
         var candidates = [{ url: originalUrl, label: "enlace original" }];
@@ -5439,7 +4998,7 @@
             hasWinner = true;
             for (var w = 0; w < controllers.length; w += 1) {
                 if (w !== winner.index) {
-                    try { controllers[w].abort(); } catch (e) { /* 忽略 */ }
+                    try { controllers[w].abort(); } catch (e) { }
                 }
             }
             console.log("[Descarga RAW] Correcto: fuente ganadora " + winner.label + ", recurso descargado: " + desc + ", longitud=" + winner.text.length + " caracteres");
@@ -5452,7 +5011,6 @@
         }
     }
 
-    /** 候选源请求原语：raw 多镜像拉取与 Pages.zip 归档镜像并发共用（带 signal 支持取消其余候选）。 */
     function fetchMirrorCandidate(candidate, signal) {
         return fetch(candidate.url, { signal: signal, credentials: "same-origin" });
     }
@@ -5465,7 +5023,6 @@
         }
     }
 
-    /** 解析 CM 池条目的 proxy 字符串（支持 socks5:// http:// https://、user:pass@、IPv6 方括号）。 */
     function parseCmProxyUrl(rawProxy, fallbackProtocol) {
         var text = typeof rawProxy === "string" ? rawProxy.trim() : "";
         if (!text) return null;
@@ -5524,7 +5081,6 @@
         var countryCn = typeof item.country_cn === "string" ? item.country_cn : "";
         var country = typeof item.country === "string" ? item.country : "";
         var countryEmoji = typeof item.country_emoji === "string" ? item.country_emoji : "";
-        // 地区键：优先 country_cn，缺失回退 country，再回退「未知地区」；emoji 仅用于展示
         var regionName = countryCn.trim() || country.trim() || "Región desconocida";
         var continent = typeof item.continent === "string" ? item.continent.trim().toUpperCase() : "";
         var continentCn = typeof item.continent_cn === "string" ? item.continent_cn.trim() : "";
@@ -5540,7 +5096,6 @@
             countryCn: countryCn,
             countryEn: typeof item.country_en === "string" ? item.country_en : "",
             country: country,
-            // 上游若给出国家码则记录，缺失时由 country_emoji 反推（见 cmEntryFlagText）
             countryCode: typeof item.country_code === "string"
                 ? item.country_code
                 : (typeof item.countryCode === "string" ? item.countryCode : ""),
@@ -5552,7 +5107,6 @@
         };
     }
 
-    /** 大洲码归一：上游 continent 不在已知表里时，按 continent_cn 中文名反查，最后归入 OTHER。 */
     function cmNormalizeContinent(code, nameCn) {
         var key = String(code || "").trim().toUpperCase();
         if (Object.prototype.hasOwnProperty.call(CHAIN_CM_CONTINENTS, key)) return key;
@@ -5575,11 +5129,6 @@
         return entry.countryCn || entry.countryEn || entry.country || entry.city || "desconocida";
     }
 
-    /**
-     * 由国旗 emoji（区域指示符 U+1F1E6–U+1F1FF 两两成对）反推两字母国家码。
-     * @param {string} emoji 例如 "🇯🇵"
-     * @returns {string} 例如 "JP"；无法反推返回空串
-     */
     function cmFlagCodeFromEmoji(emoji) {
         var text = typeof emoji === "string" ? emoji.trim() : "";
         if (!text) return "";
@@ -5594,17 +5143,12 @@
         return code.length === 2 ? code : "";
     }
 
-    /**
-     * CM 条目的双字母国家码（徽标文案）：优先上游可能给出的 code 字段，
-     * 其次由 country_emoji 反推；都取不到返回空串（调用方降级为原 emoji）。
-     */
     function cmEntryFlagText(entry) {
         var explicit = String(entry.countryCode || "").replace(/[^A-Za-z]/g, "");
         if (explicit.length >= 2) return explicit.slice(0, 2).toUpperCase();
         return cmFlagCodeFromEmoji(entry.countryEmoji);
     }
 
-    /** 链式节点 / CM 条目的去重键（与后端 chainProxyKey 一致）。 */
     function chainProxyKeyOf(obj) {
         return String(obj && obj.protocol ? obj.protocol : "").toLowerCase()
             + "|" + String(obj && obj.host ? obj.host : "").toLowerCase()
@@ -5626,7 +5170,6 @@
         return emoji + " " + country + "-" + String(entry.protocol || "").toUpperCase();
     }
 
-    /** 当前地区下的全部条目（按原列表顺序）。 */
     function cmRegionEntries(regionKey) {
         var out = [];
         var entries = state.chain.cmEntries || [];
@@ -5637,7 +5180,6 @@
         return out;
     }
 
-    /** 按地区聚合 CM 条目：返回按数量降序、同数量按名称升序（码点稳定）排列的地区列表。 */
     function buildCmRegions(entries) {
         var map = {};
         var list = [];
@@ -5661,13 +5203,11 @@
         return list;
     }
 
-    /** 地区下拉选项文案：<国旗> <地区名>（N 个）。 */
     function cmRegionLabel(region) {
         var prefix = region.emoji ? region.emoji + " " : "";
         return prefix + region.label + " (" + region.count + ")";
     }
 
-    /** 重建地区下拉选项：首项固定为提醒选择的占位项，其余选项按大洲 optgroup 分组。 */
     function renderCmRegionOptions(regions, placeholderText) {
         if (!chainEl.cmRegion) return;
         chainEl.cmRegion.textContent = "";
@@ -5680,7 +5220,6 @@
             chainEl.cmRegion.disabled = true;
             return;
         }
-        // 按大洲归组：组顺序固定（亚洲 → 欧洲 → 北美洲 → …），组内保持地区原有排序（数量降序）
         var groupMap = {};
         var groupCodes = [];
         for (var i = 0; i < regions.length; i += 1) {
@@ -5710,10 +5249,8 @@
         chainSyncCmRegionUi();
     }
 
-    /** 探测耗时说明（CM 面板与链式面板共用口径：只表示可用性，不代表实际速度）。 */
     var CHAIN_MS_NOTE = "Los milisegundos solo indican que funciona, no la velocidad real.";
 
-    /** 顶部汇总：共 N 个代理 · M 个地区；并常驻探测耗时说明。 */
     function updateCmSummary(total, regionCount, failedProtocols) {
         if (!chainEl.cmSummary) return;
         if (!total) {
@@ -5733,11 +5270,6 @@
         chainEl.cmStatus.textContent = "Verificados " + done + " / " + total + " · disponibles " + ok;
     }
 
-    /**
-     * 按「是否已选地区」切换 CM 面板显隐：未选地区时只显示引导空态，
-     * 选中地区后显示计数与列表；加载中让列表与状态可见，便于看到加载提示；
-     * 三源全失败时隐藏引导空态、改为显示失败状态文案（此时下拉是禁用的「加载失败」）。
-     */
     function chainSyncCmRegionUi() {
         var hasRegion = !!state.chain.cmRegion;
         var loading = !!state.chain.cmLoading;
@@ -5810,7 +5342,6 @@
             if (isCmEntryAdded(entry)) itemClass += " is-added";
             statusCls = "chip cm-state is-ok";
             statusText = "Disponible · " + ms + " ms";
-            /* 毫秒语义：CF 边缘节点到代理的探测耗时，只表示可用性 */
             title = "Tiempo de comprobación desde el nodo perimetral de CF hasta este proxy: " + ms + " ms; solo indica que funciona, no la velocidad real";
         } else if (status.state === "fail") {
             itemClass += " is-dim";
@@ -5823,7 +5354,6 @@
             setClass(refs.status, statusCls);
             refs.status.setAttribute("title", title);
             refs.status.setAttribute("aria-label", title);
-            /* 状态图标可能是圆点或 spinner：整组重建保证切换干净 */
             refs.status.textContent = "";
             var lead = document.createElement("span");
             lead.className = spin ? "chip-spin" : "chip-dot";
@@ -5834,12 +5364,10 @@
         if (refs.statusText) refs.statusText.textContent = statusText;
         chainFillIpLine(refs.ipRow, status);
         updateCmButton(entry, refs);
-        // 「仅显示可用」只用 hidden 隐藏（保留条目 DOM），验证中测出可用即可立即显示
         refs.root.hidden = !!state.chain.cmOnlyUsable && status.state !== "ok";
         if (!skipHint) syncCmListEmptyHint();
     }
 
-    /** 维护「当前地区列表没有可见项」时的提示，不重建条目 DOM。 */
     function syncCmListEmptyHint() {
         if (!chainEl.cmList || !state.chain.cmRegion) return;
         var els = state.chain.cmEls || {};
@@ -5881,7 +5409,6 @@
         }
     }
 
-    /** 加载骨架屏：3 条占位（aria-hidden，纯装饰）。 */
     function cmSkeletonNodes() {
         var out = [];
         for (var i = 0; i < 3; i += 1) {
@@ -5927,7 +5454,6 @@
             chainEl.cmList.appendChild(empty);
             return;
         }
-        // 只渲染当前选中地区的代理（避免上千行 DOM）；未选地区时只显示提示
         var regionKey = state.chain.cmRegion;
         if (!regionKey) {
             var pick = document.createElement("p");
@@ -5954,7 +5480,6 @@
 
             var flag = document.createElement("span");
             var flagText = cmEntryFlagText(entry);
-            // 取不到两字母国家码时降级：保留原 emoji，仅换容器字体样式
             if (flagText) {
                 flag.className = "cm-flag";
                 flag.textContent = flagText;
@@ -5990,7 +5515,6 @@
             title.appendChild(st);
             main.appendChild(title);
 
-            /* 第二行：落地 IP 胶囊（不再展示代理地址） */
             var ipRow = document.createElement("div");
             ipRow.className = "cm-ip-row";
             main.appendChild(ipRow);
@@ -6018,7 +5542,6 @@
         syncCmListEmptyHint();
     }
 
-    /** 加载 CM 代理池（自动汇总 socks5 / http / https 三个列表），不自动选地区，等用户选择。 */
     async function loadCmProxyList() {
         if (!state.chain.enabled) return;
         var token = state.chain.cmToken + 1;
@@ -6076,7 +5599,6 @@
         state.chain.cmLoading = false;
         if (chainEl.cmLoad) chainEl.cmLoad.disabled = false;
         if (failed.length === CHAIN_CM_PROTOCOLS.length) {
-            // 三个协议列表全部失败 / 格式非法：置失败标记后再渲染，避免引导空态与禁用的下拉矛盾
             state.chain.cmLoadFailed = true;
             renderCmRegionOptions([], "Falló la carga");
             state.chain.cmRegions = [];
@@ -6093,7 +5615,6 @@
         renderCmRegionOptions(regions, regions.length ? "Selecciona una región" : "No hay regiones por ahora");
         updateCmSummary(entries.length, regions.length, failed);
         if (!entries.length) {
-            // 三个列表都拉到了但没有任何可解析条目：同样无地区可选，按失败态显示状态文案
             state.chain.cmLoadFailed = true;
             state.chain.cmRegion = "";
             if (chainEl.cmStatus) chainEl.cmStatus.textContent = "La lista está vacía o no tiene proxies que se puedan interpretar";
@@ -6106,12 +5627,6 @@
         renderCmList();
     }
 
-    /**
-     * 切换地区并验证该地区：token 已由调用方更新；旧地区的在途验证结果会被丢弃，
-     * 残留的「验证中」状态复位为待验证。
-     * @param {number} token 当前验证令牌
-     * @param {string} regionKey 地区键
-     */
     async function verifyCmRegion(token, regionKey) {
         if (token !== state.chain.cmToken) return;
         var entries = state.chain.cmEntries || [];
@@ -6174,7 +5689,6 @@
                             countryCode: r.body.countryCode || "",
                             city: r.body.city || ""
                         };
-                        /* 服务端签发的验证凭据：添加时带上可免重复验证；缺失则后端重新验证 */
                         current.verifyToken = r.body.verifyToken ? String(r.body.verifyToken) : "";
                     } else {
                         current.verifyToken = "";
@@ -6251,7 +5765,7 @@
         updateCmItem(entry);
     }
 
-    /* ---------- 事件绑定 ---------- */
+    /* ------------------------------ Eventos ------------------------------ */
 
     function bindChain() {
         cacheChainEls();
@@ -6313,11 +5827,9 @@
             chainEl.cmRegion.addEventListener("change", function () {
                 if (!state.chain.enabled || state.chain.cmLoading) return;
                 var key = String(chainEl.cmRegion.value || "");
-                // 切换地区：令牌 +1 丢弃旧地区在途验证结果，立即自动验证新地区
                 state.chain.cmToken += 1;
                 var token = state.chain.cmToken;
                 if (!key) {
-                    // 回到「请选择地区」占位项：停止验证并清空列表
                     state.chain.cmRegion = "";
                     var entries = state.chain.cmEntries || [];
                     for (var i = 0; i < entries.length; i += 1) {
@@ -6345,19 +5857,16 @@
                 chainEl.list.addEventListener("contextmenu", chainOnContextMenu);
                 chainEl.list.addEventListener("keydown", chainOnListKeydown);
             }
-            /* 拖拽中的移动 / 抬手 / 取消：挂到 window（捕获页面外的指针移动） */
             if (typeof window.addEventListener === "function") {
                 window.addEventListener("pointermove", chainOnPointerMove);
                 window.addEventListener("pointerup", chainOnPointerUp);
                 window.addEventListener("pointercancel", chainOnPointerCancel);
             }
-            /* 触屏拖拽激活期间阻止页面滚动（仅拖拽时生效，passive: false） */
             try {
                 document.addEventListener("touchmove", chainOnTouchMove, { passive: false });
             } catch (e) {
                 document.addEventListener("touchmove", chainOnTouchMove, false);
             }
-            /* 拖拽中的方向键 / 确认 / 取消（卡片上的 Space / Enter 已在列表处理器里 stopPropagation） */
             document.addEventListener("keydown", chainOnKeydown);
         }
 
@@ -6373,7 +5882,7 @@
         }
     }
 
-    /* ------------------------------ 启动 ------------------------------ */
+    /* ------------------------------ Arranque ------------------------------ */
 
     async function loadInitial() {
         try {

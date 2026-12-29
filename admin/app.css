@@ -1,21 +1,14 @@
-/* =============================================================================
- * WARP.yaml · 订阅控制台样式（仅面板；登录页样式内联于 admin/login.html）
+/* ============================================================================
+ * WARP.yaml · Estilos del panel (el acceso lleva los suyos en login.html)
  *
- * 设计语言：纸感蓝图 × 网络仪表（Warm paper / Ink navy + signal orange）
- * 零外部依赖：无 CDN、无远程字体、无 @import；图标走内联 SVG sprite。
+ * Lenguaje visual: papel cálido, tinta azul marino y naranja de señal.
+ * Sin dependencias externas: nada de CDN, fuentes remotas ni @import;
+ * los iconos van en un sprite SVG en línea.
  *
- * 目录
- *   1. Design tokens（light / dark，与 admin/login.html 同名同值）
- *   2. Base
- *   3. Atoms：品牌 / 按钮 / 胶囊 / 主题切换
- *   4. 面板骨架：顶部栏 / 页头 / 概览四卡
- *   5. 面板：订阅分发 / WARP 凭证 / 运行日志
- *   6. 页脚
- *   7. 弹窗：确认弹窗 / 初始化流程弹窗（版本与更新弹窗见第 13 节）
- *   8. Toast
- *   9. 动画
- *  10. 响应式
- *  11. Reduced motion
+ * Índice: 1 tokens de diseño (claro/oscuro, mismos nombres y valores que
+ * login.html) · 2 base · 3 átomos · 4 estructura del panel · 5 paneles ·
+ * 6 pie · 7 ventanas · 8 toast · 9 animación · 10 responsive ·
+ * 11 movimiento reducido · 12 proxies en cadena · 13 versión y cambios
  * ========================================================================== */
 
 /* ----------------------------------------------------------------------------
@@ -75,7 +68,6 @@ html[data-theme="light"] {
     --shadow-md: 0 20px 50px -28px rgba(35, 25, 10, 0.35);
     --shadow-modal: 0 32px 90px -24px rgba(20, 14, 6, 0.42);
 
-    /* 链式管理 v2：浮卡投影（accent 描边 + 柔光）与落位槽底色 */
     --drag-shadow: 0 18px 44px -14px rgba(35, 25, 10, 0.40), 0 0 0 1px var(--accent), 0 0 0 5px var(--accent-soft);
     --slot-bg: var(--accent-softer);
 
@@ -157,7 +149,6 @@ html[data-theme="dark"] {
     --brand-tile-fg: #151a20;
 }
 
-/* Toast 在两种主题下统一使用深色浮层，语义色保持固定亮度 */
 :root {
     --toast-bg: #151c24;
     --toast-ink: #f2f6f8;
@@ -547,10 +538,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     box-shadow: none;
 }
 
-/* ----------------------------------------------------------------------------
- * 4. 面板骨架
- * -------------------------------------------------------------------------- */
-
 .app-frame {
     display: flex;
     flex-direction: column;
@@ -752,7 +739,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     animation: softPulse 1.3s ease-in-out infinite;
 }
 
-/* ------------------------------ 概览四卡 ------------------------------ */
+/* ------------------------------ Cuatro tarjetas de resumen ------------------------------ */
 
 .stats-grid {
     display: grid;
@@ -897,10 +884,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     color: var(--warn-text);
 }
 
-/* ----------------------------------------------------------------------------
- * 5. 面板
- * -------------------------------------------------------------------------- */
-
 .panel {
     display: flex;
     flex-direction: column;
@@ -917,7 +900,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     margin-top: 16px;
 }
 
-/* 首屏主操作：订阅分发 */
 .panel-hero {
     position: relative;
     margin-bottom: 16px;
@@ -1010,7 +992,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     line-height: 1.45;
 }
 
-/* ------------------------------ 订阅分发 ------------------------------ */
+/* ------------------------------ Distribución de la suscripción ------------------------------ */
 
 .sub-layout {
     display: flex;
@@ -1126,7 +1108,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     flex: none;
 }
 
-/* 二维码：容器 .sub-qr（白底画布 .sub-qr-box 内由 WarpQR 注入 SVG） */
 .qr-frame {
     display: grid;
     place-items: center;
@@ -1232,8 +1213,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     line-height: 1.5;
 }
 
-/* 三个关键操作按钮（重置链接 / 重新初始化 / 添加代理）统一规格：
-   42px 高、最小宽 120px、左右 padding 12px —— 与 .sub-actions .btn 的主操作等高 */
 .danger-zone .btn {
     flex: none;
     min-height: 42px;
@@ -1241,7 +1220,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     padding: 0 12px;
 }
 
-/* ------------------------------ WARP 凭证 ------------------------------ */
+/* ------------------------------ Credenciales WARP ------------------------------ */
 
 .cred-list {
     display: grid;
@@ -1397,7 +1376,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     height: 13px;
 }
 
-/* 英文副标：与中文标签同行、视觉更弱化（Public Key / Private Key） */
 .key-label-en {
     color: var(--faint);
     font-family: var(--font-mono);
@@ -1458,7 +1436,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 
 .key-value {
     display: block;
-    /* 密钥始终单行展示：超长时用省略号收尾，不折行也不产生横向滚动条 */
     max-width: 100%;
     min-width: 0;
     padding: 9px 10px;
@@ -1512,7 +1489,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     margin-top: 2px;
 }
 
-/* 与 .danger-zone .btn / .chain-head-actions .btn 同一套关键操作按钮规格 */
 .cred-actions .btn {
     flex: none;
     min-height: 42px;
@@ -1520,13 +1496,11 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     padding: 0 12px;
 }
 
-/* 初始化运行中：图标换成 spinner（SVG 元素没有 hidden IDL 属性，靠 aria-busy 走样式隐藏），
-   文案「初始化中…」+ spinner 仍落在 120px 最小宽内，按钮宽度不抖动 */
 .cred-actions .btn[aria-busy="true"] #btn-init-icon {
     display: none;
 }
 
-/* ------------------------------ 运行日志 ------------------------------ */
+/* ------------------------------ Registro de actividad ------------------------------ */
 
 .panel-logs .panel-head {
     margin-bottom: 14px;
@@ -1671,9 +1645,9 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     color: #ffb4ae;
 }
 
-/* 日志为空时（首次加载前 / 清空后无条目）给出友好占位 */
+/* Registro vacío: texto de relleno amable */
 .log-list:empty::before {
-    content: "暂无运行日志";
+    content: "Sin registros todavía";
     display: block;
     padding: 28px 8px;
     color: var(--terminal-muted);
@@ -1681,10 +1655,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     font-size: 12px;
     text-align: center;
 }
-
-/* ----------------------------------------------------------------------------
- * 6. 页脚
- * -------------------------------------------------------------------------- */
 
 .page-foot {
     display: flex;
@@ -1698,8 +1668,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     line-height: 1.5;
 }
 
-/* 行盒统一钉在 22px：与 .foot-links 里的 .foot-tg（22×22 点击面）同高，
-   左侧品牌信息与右侧图标簇的盒高、中心线才对得上。 */
 .foot-brand {
     display: inline-flex;
     align-items: center;
@@ -1716,10 +1684,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     min-height: 22px;
 }
 
-/* 页脚右侧两项：TG 技术交流群图标（左） + 版本号按钮（右，点击打开版本与更新弹窗）。
-   都按链接语义写样式：默认沿用页脚的弱化色、无下划线；hover / 键盘聚焦时给出
-   正文色反馈（聚焦外轮廓由全局 :focus-visible 规则统一提供）。
-   TG 图标只有图形没有文字，所以额外给一层淡背景的紧凑点击面，与版本号同高不突兀。 */
 .foot-tg,
 .foot-version {
     display: inline-flex;
@@ -1745,14 +1709,11 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     background: var(--surface-2);
 }
 
-/* TG 官方 mark 是铺满 24×24 viewBox 的实心圆：13px 渲染出来 ink 就是 13px。
-   实心图形视觉重量大于同尺寸线框，故取 13px（比线框图标略小），22px 点击面不变。 */
 .foot-tg .icon {
     width: 13px;
     height: 13px;
 }
 
-/* 页脚版本号由 <a> 改为 <button>：去掉按钮默认边框/底色/内边距，保持原有链接外观 */
 .foot-version {
     position: relative;
     font-weight: 600;
@@ -1765,7 +1726,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     cursor: pointer;
 }
 
-/* 有新版本时的右上角小圆点：2px 描边环透出页脚底色，仅检查到 outdated 时显示 */
 .foot-version-dot {
     position: absolute;
     top: -1px;
@@ -1785,24 +1745,17 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     text-underline-offset: 3px;
 }
 
-/* 版本号标签是线框图标，ink 只占 viewBox 约 8 成（含描边），
-   15px 时可见高度约 12.2px，与 TG 圆徽标齐平。 */
 .foot-version .icon {
     width: 15px;
     height: 15px;
 }
 
-/* 版本号文本：等宽字体 + 等宽数字，避免 /version 回填前后数字宽度抖动 */
 .foot-version-text {
     font-family: var(--font-mono);
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.01em;
     white-space: nowrap;
 }
-
-/* ----------------------------------------------------------------------------
- * 7. 弹窗
- * -------------------------------------------------------------------------- */
 
 .modal-backdrop {
     position: fixed;
@@ -1844,7 +1797,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     transform: none;
 }
 
-/* 弹窗容器本身只承接初始焦点，不需要可见描边 */
 .modal:focus,
 .modal:focus-visible {
     outline: none;
@@ -2007,9 +1959,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     color: var(--accent);
 }
 
-/* ------------------------------ 条款同意区 ------------------------------ */
-/* 只在需要用户同意 Cloudflare WARP 条款的确认弹窗里出现（初始化注册），
-   其它确认弹窗由 JS 把 #modal-consent 置为 hidden，样式上不再占位 */
+/* ------------------------------ Zona de aceptación de términos ------------------------------ */
 
 .consent-box {
     padding: 12px 14px;
@@ -2019,7 +1969,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     background: var(--accent-softer);
 }
 
-/* hidden 属性优先于块级布局：避免任何 display 声明把它顶出来 */
 .consent-box[hidden] {
     display: none;
 }
@@ -2051,7 +2000,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     overflow-wrap: anywhere;
 }
 
-/* 小圆点用伪元素画，避免依赖符号字形在窄屏下换行错位 */
 .consent-points li::before {
     content: "";
     position: absolute;
@@ -2148,7 +2096,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     opacity: 0.5;
 }
 
-/* 已勾选：整行高亮，明确表达「同意已生效」（:has 不支持时仅少一层高亮，不影响功能） */
 .consent-check:has(.consent-checkbox:checked) {
     border-color: var(--accent);
     background: var(--accent-soft);
@@ -2159,7 +2106,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     overflow-wrap: anywhere;
 }
 
-/* 未勾选同意时的确认按钮是「待同意」而非「执行中」，不沿用 .btn:disabled 的进行中光标 */
 .modal.is-consent-gated .modal-actions .btn-primary:disabled {
     cursor: not-allowed;
 }
@@ -2179,8 +2125,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     font-size: 13.5px;
 }
 
-/* ------------------------------ 初始化流程弹窗 ------------------------------ */
-/* 只在执行期间出现；运行中不可关闭（无 X、Esc / 遮罩无效） */
+/* ------------------------------ Ventana de inicialización ------------------------------ */
 
 .modal-backdrop--wf {
     z-index: 230;
@@ -2657,7 +2602,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     color: var(--toast-info);
 }
 
-/* 可撤销 Toast 的操作按钮（「撤销」）：深色胶囊内的 pill 按钮 + i-undo 图标 */
 .toast-action {
     display: inline-flex;
     align-items: center;
@@ -2688,10 +2632,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     margin-top: 0;
     color: inherit;
 }
-
-/* ----------------------------------------------------------------------------
- * 9. 动画
- * -------------------------------------------------------------------------- */
 
 @keyframes spin {
     to {
@@ -2732,10 +2672,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         transform: translateY(6px) scale(0.98);
     }
 }
-
-/* ----------------------------------------------------------------------------
- * 10. 响应式
- * -------------------------------------------------------------------------- */
 
 @media (max-width: 1240px) {
     .topbar-inner {
@@ -3056,7 +2992,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         max-width: 100%;
     }
 
-    /* 弹窗在窄屏变为底部抽屉 */
     .modal-backdrop {
         align-items: flex-end;
         padding: 0;
@@ -3130,7 +3065,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         font-size: 13px;
     }
 
-    /* 窄屏：同意区收紧留白，官方链接各占一行，避免文字被挤压溢出 */
     .consent-box {
         padding: 11px 12px;
         margin-bottom: 14px;
@@ -3225,7 +3159,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         display: none;
     }
 
-    /* 极窄屏收一点英文副标，避免标签行与操作按钮互相挤压 */
     .key-label-en {
         font-size: 9px;
         letter-spacing: 0;
@@ -3250,13 +3183,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     }
 }
 
-/* ----------------------------------------------------------------------------
- * 12. 链式管理（面板列表 + 添加弹窗）
- *     视觉基线：.workbuddy/design/chain-redesign.html
- *     仅使用既有 design tokens，不新增硬编码色值
- * -------------------------------------------------------------------------- */
-
-/* ---------- 12.1 面板列表 ---------- */
+/* ------------------------------ 12.1 Lista del panel ------------------------------ */
 
 .chain-head-actions {
     display: flex;
@@ -3266,8 +3193,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     flex-wrap: wrap;
 }
 
-/* 与 .danger-zone .btn / .cred-actions .btn 同一套关键操作按钮规格；
-   同组的「全部测试」也走这条规则，两个按钮等宽同高 */
 .chain-head-actions .btn {
     min-height: 42px;
     min-width: 120px;
@@ -3305,13 +3230,10 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     height: 14px;
 }
 
-/* 排序提示两套文案：桌面「按住拖动 / 键盘按空格」，≤660px 换成「长按 0.4 秒」 */
 .tip-touch {
     display: none;
 }
 
-/* 宽屏两列（与 WARP 凭证 .cred-list 同一套断点：>860 两列，≤860 单列）；
-   position: relative 让卡片 offsetParent 指向列表自身：落点计算走布局坐标，不受 FLIP transform 影响 */
 .chain-list {
     position: relative;
     display: grid;
@@ -3320,7 +3242,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     align-items: stretch;
 }
 
-/* 空态：图标 + 标题 + 描述 */
 .chain-empty {
     display: flex;
     flex-direction: column;
@@ -3364,7 +3285,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     line-height: 1.6;
 }
 
-/* 节点卡片 v2：拖拽手柄 + 协议铭牌 + 正文（名称 / 来源 / 账密 / 落地 IP）+ 状态与操作 */
 .chain-card {
     position: relative;
     display: flex;
@@ -3399,7 +3319,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     cursor: grabbing;
 }
 
-/* 已删除待撤回的卡片：灰显、虚线边框、不可拖拽 / 不可测试 / 不可复制，仅保留撤回图标按钮 */
 .chain-card.is-removed {
     border-style: dashed;
     border-color: var(--line-strong);
@@ -3439,7 +3358,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     opacity: 0.62;
 }
 
-/* 拖拽手柄（桌面 20×36；≤660px 放大到 30×44 满足触控目标） */
 .chain-drag {
     display: inline-flex;
     align-items: center;
@@ -3466,7 +3384,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     background: var(--surface-3);
 }
 
-/* 按压态：长按 420ms 提起来之前的进度反馈（进度线 + 气泡） */
 .chain-card.is-pressing {
     transform: scale(0.985);
     border-color: var(--accent);
@@ -3493,7 +3410,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 }
 
 .chain-card.is-pressing::before {
-    content: "继续按住以拖动";
+    content: "Sigue presionando para arrastrar";
     position: absolute;
     left: 50%;
     top: -32px;
@@ -3521,7 +3438,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     to { opacity: 1; transform: translate(-50%, 0); }
 }
 
-/* 浮卡：拖动中跟随指针 / 手指的卡片克隆 */
 .drag-ghost {
     position: fixed;
     left: 0;
@@ -3558,7 +3474,6 @@ body.is-sorting {
     user-select: none;
 }
 
-/* 落位槽：插入列表网格的占位 cell，其余卡片即时让位 */
 .drop-slot {
     display: flex;
     align-items: center;
@@ -3629,7 +3544,6 @@ body.is-sorting {
     to { opacity: 1; transform: scale(1); }
 }
 
-/* 落点卡片：移动完成后的脉冲提示 */
 .chain-card.is-just-moved {
     animation: chainJustMoved 1s ease both;
 }
@@ -3639,7 +3553,6 @@ body.is-sorting {
     100% { border-color: var(--line); box-shadow: 0 0 0 0 transparent; }
 }
 
-/* 排序 HUD：顶部居中胶囊，播报被拖节点与目标位次 */
 .sort-hud {
     position: fixed;
     left: 50%;
@@ -3753,7 +3666,6 @@ body.is-sorting {
     letter-spacing: 0.04em;
 }
 
-/* 基础宽度 180px：两列时 ≥1200 视口短状态仍可单行；两侧操作组由 .chain-side 的 margin-left:auto 贴右 */
 .chain-card-body {
     display: flex;
     flex: 1 1 180px;
@@ -3786,7 +3698,6 @@ body.is-sorting {
     min-width: 0;
 }
 
-/* 落地 IP 胶囊：点击复制（数据来自 /api/check 的 ip，而非入口连接串） */
 .ip-pill {
     display: inline-flex;
     align-items: center;
@@ -3868,7 +3779,6 @@ body.is-sorting {
     color: var(--ok-text);
 }
 
-/* 落地地区：[countryCode] 城市 */
 .ip-geo {
     display: inline-flex;
     align-items: center;
@@ -3902,7 +3812,6 @@ body.is-sorting {
     text-overflow: ellipsis;
 }
 
-/* 无落地 IP 时的占位（未测试 / 测试中 / 不可用） */
 .ip-empty {
     display: inline-flex;
     align-items: center;
@@ -3928,7 +3837,6 @@ body.is-sorting {
     animation: spin 0.7s linear infinite;
 }
 
-/* 来源 / 认证标签（带 SVG 图标） */
 .tag-src {
     display: inline-flex;
     align-items: center;
@@ -3961,7 +3869,6 @@ body.is-sorting {
     color: var(--info-text);
 }
 
-/* 账密认证：仅钥匙图标的小方块，title / aria-label 补足语义，避免撑高标签行 */
 .tag-src.is-auth {
     padding: 0 5px;
     color: var(--muted);
@@ -3973,7 +3880,6 @@ body.is-sorting {
     color: var(--warn);
 }
 
-/* 状态气泡 + 测试 / 删除：整组靠右对齐（单行贴右，换行后整组推到最右） */
 .chain-side {
     display: flex;
     flex: 0 1 auto;
@@ -4000,7 +3906,6 @@ body.is-sorting {
     white-space: nowrap;
 }
 
-/* 列表说明条：毫秒语义（探测耗时 ≠ 实际速度）+ 落地 IP 来源 */
 .chain-note {
     display: flex;
     align-items: flex-start;
@@ -4023,13 +3928,11 @@ body.is-sorting {
 }
 
 .chain-side .mini-btn {
-    /* 统一等宽：测试 / 删除 / 确定 / 撤回 都是「一个图标 + 两个字」，宽度一致不跳动 */
     height: 28px;
     min-width: 58px;
     padding: 0 8px;
 }
 
-/* 删除按钮默认红色描边，悬停加深为 --danger-soft 底色 */
 .mini-btn.is-danger {
     border-color: var(--danger-line);
     background: transparent;
@@ -4042,7 +3945,6 @@ body.is-sorting {
     color: var(--danger-text);
 }
 
-/* 行内二次确认：「删除」就地变「确定」（红色实心），再点才真正删除 */
 .mini-btn.is-confirm {
     border-color: transparent;
     background: var(--danger);
@@ -4057,7 +3959,6 @@ body.is-sorting {
     filter: brightness(1.08);
 }
 
-/* 已删除灰卡上的「撤回」图标按钮 */
 .mini-btn.is-undo {
     border-color: var(--accent-soft);
     background: var(--accent-softer);
@@ -4070,14 +3971,12 @@ body.is-sorting {
     color: var(--accent);
 }
 
-
-/* ---------- 12.2 添加弹窗骨架 ---------- */
+/* ------------------------------ 12.2 Ventana de agregar ------------------------------ */
 
 .modal.modal-chain {
     width: min(640px, 100%);
 }
 
-/* 添加方式页签 v2：双列 grid + 图标底块 + 主副标题 */
 .mode-tabs {
     display: grid;
     grid-template-columns: 1fr 1fr;
@@ -4181,7 +4080,7 @@ body.is-sorting {
     min-width: 0;
 }
 
-/* ---------- 12.3 自定义代理：三段式表单 ---------- */
+/* ------------------------------ 12.3 Proxy personalizado: formulario ------------------------------ */
 
 .form-body {
     display: flex;
@@ -4279,7 +4178,6 @@ body.is-sorting {
     font-weight: 500;
 }
 
-/* 输入框微凹陷（--bg）＋ 聚焦 accent 描边与 3px 光环 */
 .input {
     width: 100%;
     height: 42px;
@@ -4304,7 +4202,6 @@ body.is-sorting {
     box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* 地址拼接条：[协议 ▾] :// [服务器] : [端口] */
 .url-composer {
     display: flex;
     align-items: center;
@@ -4433,7 +4330,6 @@ body.is-sorting {
     text-align: left;
 }
 
-/* 实时解析预览：只播报「协议 + host:port」，不含账密 */
 .url-preview {
     display: flex;
     align-items: center;
@@ -4478,7 +4374,6 @@ body.is-sorting {
     color: var(--warn-text);
 }
 
-/* 提示行（HTTPS 跳过证书验证等） */
 .hint {
     display: flex;
     align-items: flex-start;
@@ -4496,7 +4391,6 @@ body.is-sorting {
     color: var(--faint);
 }
 
-/* 认证（可选）分组块 */
 .auth-box {
     display: flex;
     flex-direction: column;
@@ -4566,7 +4460,6 @@ body.is-sorting {
     color: var(--faint);
 }
 
-/* 表单级错误 */
 .chain-error {
     margin: 0;
     color: var(--danger-text);
@@ -4575,12 +4468,10 @@ body.is-sorting {
     line-height: 1.5;
 }
 
-/* 三段落表单之后的整表单错误（与 form-body 之间留出行距） */
 .form-body + .chain-error {
     margin-top: 12px;
 }
 
-/* 验证结果条：独占一行，位于操作栏正上方 */
 .chain-check-result {
     display: flex;
     align-items: flex-start;
@@ -4617,7 +4508,6 @@ body.is-sorting {
     background: var(--danger-soft);
 }
 
-/* 底部操作栏：上边框分隔，左次要 / 右主 */
 .form-footer {
     display: flex;
     align-items: center;
@@ -4633,7 +4523,7 @@ body.is-sorting {
     min-width: 96px;
 }
 
-/* ---------- 12.4 CM 代理池 ---------- */
+/* ------------------------------ 12.4 Pool de proxies CM ------------------------------ */
 
 .cm-toolbar {
     display: flex;
@@ -4754,7 +4644,6 @@ body.is-sorting {
     white-space: nowrap;
 }
 
-/* 未选地区时的引导空态（带图标底块） */
 .cm-empty {
     display: flex;
     flex-direction: column;
@@ -4838,7 +4727,6 @@ body.is-sorting {
     opacity: 0.82;
 }
 
-/* 双字母国家码徽标（取不到代码时降级保留原 emoji，见 .is-emoji） */
 .cm-flag {
     display: grid;
     place-items: center;
@@ -4899,7 +4787,6 @@ body.is-sorting {
     letter-spacing: 0.04em;
 }
 
-/* 条目第二行：落地 IP 胶囊 / 三态占位（不再展示代理地址） */
 .cm-ip-row {
     display: flex;
     align-items: center;
@@ -4932,7 +4819,6 @@ body.is-sorting {
     height: 13px;
 }
 
-/* 已添加完成态：ok 底色 + 勾选图标，禁用点击 */
 .cm-add.is-added {
     border-color: transparent;
     background: var(--ok-soft);
@@ -4942,7 +4828,6 @@ body.is-sorting {
     box-shadow: none;
 }
 
-/* 加载骨架屏（加载中渲染 3 条，aria-hidden） */
 .cm-skel {
     display: flex;
     align-items: center;
@@ -5001,7 +4886,6 @@ body.is-sorting {
     100% { background-position: 0 0; }
 }
 
-/* CM 列表内的空态 / 提示文案（无可见条目时由脚本插入） */
 .cm-list-hint {
     margin: 0;
     padding: 18px 12px;
@@ -5012,7 +4896,6 @@ body.is-sorting {
     text-align: center;
 }
 
-/* 视觉隐藏（仅给协议 / 服务器 / 端口补语义 label） */
 .sr-only {
     position: absolute;
     width: 1px;
@@ -5025,25 +4908,20 @@ body.is-sorting {
     white-space: nowrap;
 }
 
-/* ---------- 12.5 响应式 ---------- */
+/* ------------------------------ 12.5 Responsive ------------------------------ */
 
-/* 与 WARP 凭证 .cred-list 同断点：≤860 链式列表回到单列（必须写在第 12 节 .chain-list 之后） */
 @media (max-width: 860px) {
     .chain-list {
         grid-template-columns: minmax(0, 1fr);
     }
 }
 
-/* 移动端布局（对应设计稿容器查询 660px）：卡片按钮放大到 36px 触控目标、手柄 30×44、
-   状态组整组贴右；弹窗页签与表单同步收窄 */
 @media (max-width: 660px) {
     #chain-panel {
         padding: 16px;
         border-radius: 16px;
     }
 
-    /* 头部换行只作用于链式管理面板：按钮组独占一行，副标题不再被压缩；
-       其它面板的 .panel-head 不受影响 */
     #chain-panel .panel-head {
         flex-wrap: wrap;
         margin-bottom: 12px;
@@ -5148,7 +5026,6 @@ body.is-sorting {
         display: none;
     }
 
-    /* 窄屏：状态与操作整组独占一行并贴右对齐 */
     .chain-side {
         flex-basis: 100%;
         justify-content: flex-end;
@@ -5175,7 +5052,6 @@ body.is-sorting {
         font-size: 11px;
     }
 
-    /* 弹窗（保留全局底部抽屉的圆角与安全区留白，仅收窄内边距） */
     .modal.modal-chain {
         padding: 16px 16px calc(16px + env(safe-area-inset-bottom));
     }
@@ -5226,7 +5102,6 @@ body.is-sorting {
         grid-template-columns: 1fr;
     }
 
-    /* 窄屏地址条：协议独占一行并拉满宽度，host : port 整体换行，:// 装饰隐藏 */
     .url-composer {
         flex-wrap: wrap;
         row-gap: 8px;
@@ -5291,7 +5166,6 @@ body.is-sorting {
     }
 }
 
-/* 极窄屏（≤380px）：页签只留主标题，HUD 节点名收窄 */
 @media (max-width: 380px) {
     .mode-tab-sub {
         display: none;
@@ -5306,12 +5180,6 @@ body.is-sorting {
     }
 }
 
-/* ----------------------------------------------------------------------------
- * 13. 关于与版本升级弹窗（含同一浮层内的更新日志视图）
- *     视觉基线：.workbuddy/design/version-about.html
- *     仅引用既有 design tokens；遮罩沿用全局 .modal-backdrop 规则
- * -------------------------------------------------------------------------- */
-
 .modal.vm-modal {
     width: min(520px, 100%);
     padding: 24px 26px 18px;
@@ -5319,7 +5187,6 @@ body.is-sorting {
     overflow-x: hidden;
 }
 
-/* 弹窗内胶囊比全局 .chip（26px）紧凑，对齐设计稿 21px 规格 */
 .vm-modal .chip {
     min-height: 21px;
     padding: 1px 8px;
@@ -5341,7 +5208,6 @@ body.is-sorting {
     background: var(--surface-3);
 }
 
-/* 头部 */
 .vm-head {
     display: flex;
     align-items: center;
@@ -5411,7 +5277,6 @@ body.is-sorting {
     line-height: 1.4;
 }
 
-/* 版本对比卡：蓝图网格底纹 + 左侧 3px 状态色缘 */
 .vm-compare {
     margin: 0 0 16px;
     padding: 14px 16px 12px;
@@ -5567,7 +5432,6 @@ body.is-sorting {
     }
 }
 
-/* 升级方式：图标块 + 标题/副标题 + 纯 CSS 右箭头 */
 .vm-label {
     display: flex;
     align-items: center;
@@ -5672,7 +5536,6 @@ body.is-sorting {
     transform: rotate(45deg) translate(2px, -2px);
 }
 
-/* 底部：左文字链 + 右普通关闭按钮 */
 .vm-foot {
     display: flex;
     align-items: center;
@@ -5709,7 +5572,6 @@ body.is-sorting {
     color: var(--ink);
 }
 
-/* 更新日志视图 */
 .vm-cl-legend {
     display: flex;
     align-items: center;
@@ -5929,7 +5791,6 @@ body.is-sorting {
     word-break: break-all;
 }
 
-/* 日志盒内的加载中 / 空数据 / 失败提示行 */
 .vm-cl-status {
     display: flex;
     align-items: center;
@@ -5947,9 +5808,7 @@ body.is-sorting {
     color: var(--faint);
 }
 
-/* 窄屏：版本号上下排列，完整 20 字符不折行不省略 */
 @media (max-width: 640px) {
-    /* 线上第 10 节对 .modal 做了底部抽屉，.modal.vm-modal 权重更高，此处显式补齐 */
     .modal.vm-modal {
         width: 100%;
         max-height: 88vh;

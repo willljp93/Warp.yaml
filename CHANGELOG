@@ -1,23 +1,24 @@
-## [1.0.20261229034223] - 2026-12-29 03:42:23
+# Registro de cambios
 
-### Debug
+## Fork de William — 2026-12-29
 
-- 修复 **MASQUE 节点订阅**：解决 iOS Karing 导入订阅失败的问题。
+- Versión endurecida tras auditoría: registro WARP directo contra
+  Cloudflare (sin intermediarios del autor), panel servido desde este
+  fork, sesión HMAC con caducidad de 30 días y token de suscripción
+  aleatorio. Detalle en README-HARDENED.md.
+- Sin salidas por terceros: VPN Gate y proxies encadenados apagados.
+- Panel, inicio de sesión, mensajes y grupos de la suscripción en
+  español.
+- Plantilla mihomo adaptada a Cuba/EE. UU.: DNS cifrado de Cloudflare
+  y Google (fuera el DNS de China), dominios `.cu` e IP de Cuba
+  directos, sin reglas de China ni bloqueo de anuncios, STUN/TURN
+  fuera del fake-ip para llamadas y notas de voz.
 
-## [1.0.20261229030145] - 2026-12-29 03:01:45
+## Original (CMToolbox/Warp.yaml), resumido
 
-### ADD
-
-- 新增 **在线更新注册入口**：在线获取并使用最新的注册入口，无需手动维护；若获取不到，会自动改用软件内置入口，不影响正常注册。
-
-## [1.0.20261228183925] - 2026-12-28 18:39:25
-
-### Debug
-
-- 修复 **HTTPS 落地代理**：订阅 YAML 中强制 `alpn: ["http/1.1"]`，防止部分客户端回落 h2 导致连不上。
-
-## [1.0.20261227160310] - 2026-12-27 16:03:10
-
-### ADD
-
-- 正式版发布。
+- 2026-12-29: arreglo de la suscripción MASQUE para Karing en iOS.
+- 2026-12-29: entrada de registro actualizable en línea, con respaldo
+  en la integrada si no se puede descargar.
+- 2026-12-28: arreglo del proxy de salida HTTPS (`alpn: ["http/1.1"]`
+  forzado en el YAML).
+- 2026-12-27: primera versión estable.

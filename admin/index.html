@@ -6,14 +6,14 @@
 <meta name="color-scheme" content="light dark">
 <title>Panel de suscripción · WARP.yaml</title>
 <script>
-/* 主题在样式解析前确定，避免首屏闪一帧旧主题：缓存优先，首次加载跟随系统并立即写入缓存。 */
+/* Tema antes de pintar, para no parpadear: manda la caché; la primera vez sigue al sistema y se guarda. */
 (function () {
     var KEY = "warp.theme";
     var theme = null;
-    try { theme = window.localStorage.getItem(KEY); } catch (e) { /* 缓存不可读 */ }
+    try { theme = window.localStorage.getItem(KEY); } catch (e) { }
     if (theme !== "light" && theme !== "dark") {
         theme = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-        try { window.localStorage.setItem(KEY, theme); } catch (e) { /* 缓存不可写 */ }
+        try { window.localStorage.setItem(KEY, theme); } catch (e) { }
     }
     document.documentElement.setAttribute("data-theme", theme);
 })();
@@ -24,7 +24,7 @@
 
 <a class="skip-link" href="#main-content">Saltar al contenido principal</a>
 
-<!-- SVG icon sprite（内联，无外链） -->
+<!-- Sprite de iconos SVG en línea, sin enlaces externos -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
     <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20.5 13.2A8.6 8.6 0 1 1 10.8 3.5a7 7 0 0 0 9.7 9.7z"/></symbol>
@@ -39,11 +39,10 @@
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7.2V12l3.2 1.9"/></symbol>
     <symbol id="i-github" viewBox="0 0 24 24"><path d="M12 .8C5.7.8.6 5.9.6 12.2c0 5 3.3 9.3 7.8 10.8.6.1.8-.2.8-.6v-2.1c-3.2.7-3.9-1.4-3.9-1.4-.5-1.3-1.3-1.7-1.3-1.7-1-.7.1-.7.1-.7 1.1.1 1.7 1.2 1.7 1.2 1 1.7 2.7 1.2 3.3.9.1-.7.4-1.2.7-1.5-2.5-.3-5.2-1.3-5.2-5.6 0-1.2.4-2.2 1.1-3-.1-.3-.5-1.4.1-3 0 0 1-.3 3.2 1.2a11 11 0 0 1 5.8 0c2.2-1.5 3.2-1.2 3.2-1.2.6 1.6.2 2.7.1 3 .7.8 1.1 1.8 1.1 3 0 4.3-2.7 5.3-5.2 5.6.4.4.8 1.1.8 2.2v3.2c0 .3.2.7.8.6a11.4 11.4 0 0 0 7.8-10.8C23.4 5.9 18.3.8 12 .8z"/></symbol>
     <symbol id="i-arrow-up-right" viewBox="0 0 24 24"><path d="M7 17 17 7"/><path d="M8 7h9v9"/></symbol>
-    <!-- Telegram 官方 Logo 造型（Simple Icons 收录的官方 mark，24×24）：实心圆徽标 + 中间纸飞机镂空。
-         填充型图标，引用处需配 class="icon icon-fill"，让圆底以 currentColor 实心、纸飞机透出背景。 -->
+    <!-- Logo de Telegram (Simple Icons): círculo sólido con el avión en hueco; usar class="icon icon-fill" -->
     <symbol id="i-telegram" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></symbol>
     <symbol id="i-version" viewBox="0 0 24 24"><path d="M12.4 3.2A2 2 0 0 0 11 2.6H4.4a1.9 1.9 0 0 0-1.9 1.9v6.6a1.9 1.9 0 0 0 .55 1.34l8.05 8.05a2.2 2.2 0 0 0 3.12 0l6.28-6.28a2.2 2.2 0 0 0 0-3.12z"/><circle cx="7.6" cy="7.6" r="1.6"/></symbol>
-    <!-- 关于 / 版本升级与更新日志弹窗：左右箭头 / 列表 / 源码 / 下载 -->
+    <!-- Ventana Acerca de / versión y cambios -->
     <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M4.5 12h14"/><path d="m13 6.5 5.5 5.5L13 17.5"/></symbol>
     <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19.5 12h-14"/><path d="m11 6.5-5.5 5.5L11 17.5"/></symbol>
     <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.4 6h.01M4.4 12h.01M4.4 18h.01" stroke-width="2.6"/></symbol>
@@ -61,11 +60,9 @@
     <symbol id="i-import" viewBox="0 0 24 24"><path d="M12 3v11"/><path d="m8 10 4 4 4-4"/><path d="M4 19.5h16"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M10 11v6M14 11v6"/><path d="M6.5 7 7.4 19a2 2 0 0 0 2 1.8h5.2a2 2 0 0 0 2-1.8L17.5 7"/><path d="M9 7V4.5h6V7"/></symbol>
     <symbol id="i-rotate" viewBox="0 0 24 24"><path d="M3.5 12a8.5 8.5 0 1 0 2.7-6.2L3 8.5"/><path d="M3 3.5v5h5"/></symbol>
-    <!-- 链式管理重设计新增：密码显隐 / 下拉箭头（i-pin 随 CM 空态改用 i-pool 一并移除） -->
     <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/></symbol>
     <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.1A9.6 9.6 0 0 1 12 6c6 0 9.5 6 9.5 6a17 17 0 0 1-2.9 3.6"/><path d="M6.3 7.9A16.7 16.7 0 0 0 2.5 12S6 18 12 18c1.4 0 2.7-.3 3.9-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
-    <!-- 链式管理 v2 新增：页签图标 / 拖拽手柄 / 落位箭头 / 手势 / 撤销（实心圆点组由 symbol 内部显式声明 fill） -->
     <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 2.5v4"/><path d="M15 2.5v4"/><path d="M6.5 6.5h11v3.3a5.5 5.5 0 0 1-11 0V6.5z"/><path d="M12 15.3v6.2"/></symbol>
     <symbol id="i-pool" viewBox="0 0 24 24"><ellipse cx="12" cy="5.5" rx="7.5" ry="3"/><path d="M4.5 5.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"/><path d="M4.5 11.5v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6"/></symbol>
     <symbol id="i-grip" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="9" cy="6.5" r="1.6"/><circle cx="15" cy="6.5" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="17.5" r="1.6"/><circle cx="15" cy="17.5" r="1.6"/></g></symbol>
@@ -78,7 +75,7 @@
 
 <div class="app-frame">
 
-    <!-- 顶部栏：品牌 + 常用操作，移动端自动收为图标 -->
+    <!-- Barra superior: marca y acciones; en móvil quedan los iconos -->
     <header class="topbar">
         <div class="topbar-inner">
             <a class="brand" href="#main-content" aria-label="Volver al inicio">
@@ -115,7 +112,7 @@
     <div class="frame-content">
         <main id="main-content">
 
-            <!-- 页头：状态胶囊与标题同一行组 -->
+            <!-- Cabecera: cápsula de estado y título en la misma fila -->
             <header class="page-head">
                 <div class="title-row">
                     <p class="eyebrow">WARP.YAML / CONSOLA</p>
@@ -128,7 +125,7 @@
                 <p>Copia el enlace o escanea el código QR para importar la suscripción; usa la inicialización y la gestión de credenciales cuando las necesites.</p>
             </header>
 
-            <!-- 概览：四张状态卡片置顶 -->
+            <!-- Resumen: cuatro tarjetas de estado arriba -->
             <section class="stats-grid" aria-label="Resumen de la instancia">
                 <article class="stat" id="stat-creds-card">
                     <div class="stat-top">
@@ -193,7 +190,7 @@
                 </article>
             </section>
 
-            <!-- 订阅分发：紧接概览卡片，首屏主要操作 -->
+            <!-- Suscripción: acción principal, justo tras el resumen -->
             <section class="panel panel-hero" aria-label="Distribución de la suscripción">
                 <div class="panel-head">
                     <div class="panel-title">
@@ -258,7 +255,7 @@
                 </div>
             </section>
 
-            <!-- WARP 凭证：初始化入口收在此面板底部 -->
+            <!-- Credenciales WARP: la inicialización vive al pie de este panel -->
             <section class="panel" aria-label="Credenciales de WARP">
                 <div class="panel-head">
                     <div class="panel-title">
@@ -374,7 +371,7 @@
                 </div>
             </section>
 
-            <!-- 链式管理：由 app.js 在 /version 构建号达标后移除 hidden 并初始化（低版本后端保持隐藏） -->
+            <!-- Proxies en cadena: app.js lo muestra solo si la versión del servidor alcanza -->
             <section class="panel" aria-label="Gestión de proxies en cadena" id="chain-panel" hidden>
                 <div class="panel-head">
                     <div class="panel-title">
@@ -413,7 +410,6 @@
                 </p>
             </section>
 
-            <!-- 运行日志 -->
             <section class="panel panel-logs" aria-label="Registro de actividad">
                 <div class="panel-head">
                     <div class="panel-title">
@@ -450,7 +446,6 @@
                 <span class="dot-sep" aria-hidden="true"></span>
                 <span>Generación de suscripciones de WARP para mihomo</span>
             </div>
-            <!-- 页脚右侧：TG 技术交流群（左） + 版本号（右，点击打开版本信息与更新弹窗） -->
             <div class="foot-links">
                 <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="Grupo técnico CM en Telegram" title="Grupo técnico CM en Telegram">
                     <svg class="icon icon-fill" aria-hidden="true"><use href="#i-telegram"></use></svg>
@@ -465,7 +460,6 @@
     </div>
 </div>
 
-<!-- 确认弹窗（关键操作二次确认） -->
 <div class="modal-backdrop" id="modal-backdrop" hidden>
     <div class="modal" id="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-desc" tabindex="-1">
         <button class="modal-close" id="modal-close" type="button" aria-label="Cerrar ventana">
@@ -485,8 +479,6 @@
             <p class="impact-title" id="modal-impact-title">Alcance del impacto</p>
             <ul class="impact-list" id="modal-impact-list"></ul>
         </div>
-        <!-- 条款同意区：仅初始化注册类确认弹窗展示（openConfirm({requireConsent:true})），
-             其它确认弹窗保持隐藏，避免用户对无关操作做出「已同意条款」的意思表示 -->
         <div class="consent-box" id="modal-consent" hidden>
             <p class="consent-title">Aceptación de los términos de Cloudflare 1.1.1.1/WARP</p>
             <ul class="consent-points">
@@ -518,10 +510,9 @@
     </div>
 </div>
 
-<!-- 关于 / 版本升级弹窗（同一浮层内互切「关于视图」与「更新日志视图」，直接子元素即 .modal） -->
+<!-- Ventana Acerca de / versión y cambios -->
 <div class="modal-backdrop" id="version-modal-backdrop" hidden>
     <div class="modal vm-modal" id="version-modal" role="dialog" aria-modal="true" aria-labelledby="version-modal-title" tabindex="-1">
-        <!-- 关于视图 -->
         <div class="vm-view" id="version-about-view">
             <button type="button" class="modal-close" data-vm-close aria-label="Cerrar ventana">
                 <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
@@ -534,7 +525,6 @@
                 </div>
             </div>
 
-            <!-- 版本对比卡：由 JS 按 5 种状态渲染（初始为骨架屏） -->
             <div class="vm-compare state-loading" id="version-compare" aria-live="polite" aria-busy="true">
                 <div class="vm-compare-grid">
                     <div class="vm-ver-line"><span class="vm-ver-k">Versión actual</span><span class="vm-skel"></span></div>
@@ -567,7 +557,6 @@
             </div>
         </div>
 
-        <!-- 更新日志视图（与关于视图互切 hidden，不叠第二层遮罩） -->
         <div class="vm-view" id="version-changelog-view" hidden>
             <button type="button" class="modal-close" data-vm-close aria-label="Cerrar ventana">
                 <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
@@ -604,7 +593,6 @@
     </div>
 </div>
 
-<!-- 初始化流程弹窗：始终在 DOM，但仅执行期间出现（运行中不可关闭） -->
 <div class="modal-backdrop modal-backdrop--wf" id="wf-backdrop" hidden>
     <div class="modal modal-wf" id="wf-modal" role="dialog" aria-modal="true" aria-labelledby="wf-title" aria-describedby="wf-desc" tabindex="-1">
         <div class="wf-modal-head">
@@ -700,7 +688,6 @@
     </div>
 </div>
 
-<!-- 链式代理添加弹窗（仅版本达标后由 app.js 打开） -->
 <div class="modal-backdrop" id="chain-modal-backdrop" hidden>
     <div class="modal modal-chain" id="chain-modal" role="dialog" aria-modal="true" aria-labelledby="chain-modal-title" tabindex="-1">
         <button class="modal-close" id="chain-modal-close" type="button" aria-label="Cerrar ventana">
@@ -733,11 +720,9 @@
             </button>
         </div>
 
-        <!-- ---------- 自定义代理 ---------- -->
         <div class="chain-pane" id="chain-pane-custom" role="tabpanel" aria-labelledby="chain-mode-custom">
             <div class="form-body">
 
-                <!-- 01 节点标识 -->
                 <div class="sec">
                     <div class="sec-head">
                         <span class="sec-no">01</span>
@@ -752,7 +737,6 @@
                     <p class="chain-error" id="chain-name-error" hidden></p>
                 </div>
 
-                <!-- 02 代理地址 -->
                 <div class="sec">
                     <div class="sec-head">
                         <span class="sec-no">02</span>
@@ -797,7 +781,6 @@
                     </p>
                 </div>
 
-                <!-- 03 认证（可选） -->
                 <div class="sec">
                     <div class="auth-box">
                         <div class="sec-head">
@@ -832,10 +815,8 @@
 
             <p class="chain-error" id="chain-form-error" hidden></p>
 
-            <!-- 验证结果条：独占一行，位于操作栏正上方 -->
             <p class="chain-check-result" id="chain-check-result" hidden></p>
 
-            <!-- 底部操作栏：左「可用性验证」（次要）、右「添加」（主） -->
             <div class="form-footer">
                 <button class="btn" id="btn-chain-check" type="button">
                     <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg><span id="btn-chain-check-text">Verificar disponibilidad</span>
@@ -844,7 +825,6 @@
             </div>
         </div>
 
-        <!-- ---------- CM 代理池 ---------- -->
         <div class="chain-pane" id="chain-pane-cm" role="tabpanel" aria-labelledby="chain-mode-cm" hidden>
             <div class="cm-toolbar">
                 <label class="cm-region" for="chain-cm-region">
@@ -889,7 +869,6 @@
 
 <div class="toast-region" id="toast-region" aria-live="polite"></div>
 
-<!-- 链式排序：顶部悬浮 HUD（播报目标位次）+ 读屏实时播报区 -->
 <div class="sort-hud" id="sort-hud" role="status" aria-live="polite">
     <span class="hud-grip" aria-hidden="true"><svg><use href="#i-grip"></use></svg></span>
     <span class="hud-name" id="hud-name"></span>

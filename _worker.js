@@ -1,75 +1,39 @@
 const Version = '1.0', Build = '2026-12-29 03:42:23';
-/* =============================================================================
- * WARP订阅管理面板 — WARP -> mihomo 订阅生成（Cloudflare Workers / Pages 单文件后端）
+/* ============================================================================
+ * Panel y suscripción WARP -> mihomo (Cloudflare Worker, un solo archivo)
  *
- * 设计要点
- *   1. 单文件自包含（ESM），零外部依赖：Worker 与 Pages 高级模式共用同一入口。
- *   2. 鉴权不落库明文密码：会话标记 = md5(ADMIN + host + ua)，
- *      登录时用常数时间比较 md5(输入密码 + host + ua)，命中即下发 HttpOnly Cookie。
- *   3. 订阅 token 与管理员会话标记解耦：/sub?token=... 只要 token 对就出配置，
- *      因此 token 可以单独重置（旧链接立即失效）。token 记录 auth:subToken 每次直读 KV、
- *      不进 KV 内存缓存，所以重置后其它 isolate 不会继续按旧值放行（见第 3.1 节）。
- *   4. 注册 WARP 凭证：注册入口在线优先、本地兜底（超时或校验失败回退本地），
- *      每轮注册前随机打乱当次入口顺序，先试第一个入口，失败就换另一个；
- *      入口内部再走版本降级链，全程 fetch 直连。
- *      入口地址属内部实现细节，任何错误文案、注释与日志都不得暴露。
+ * Qué hace:
+ *   - Panel de administración con login (sesión HMAC con caducidad, cookie HttpOnly).
+ *   - Registro de credenciales WARP directo contra api.cloudflareclient.com.
+ *   - Suscripción /sub?token=... : YAML mihomo o enlaces Shadowrocket según el UA.
+ *   - VPN Gate y proxies encadenados existen en el código pero están desactivados
+ *     (ENABLE_VPNGATE / ENABLE_CHAIN_PROXIES en false): la salida es solo WARP.
  *
- * 环境绑定
- *   ADMIN            必需，管理员密码明文（一切鉴权的根基）
- *   KV               必需，KV 命名空间
- *   ADMIN_RAW_BASE   可选，管理页静态资源源地址
- *   KV_CACHE_TTL     可选，KV 内存缓存 TTL（单位：秒，默认 300 即 5 分钟，上限同样为 300）；
- *                    配置值超出上限会被截断为 300 秒；0 或负数关闭缓存，非法值回退默认，
- *                    读写全部直连 KV（见第 3.1 节）。缓存只覆盖 WARP 凭证
- *                    （warp:wg:v1 / warp:masque:v1）；订阅 token（auth:subToken）、
- *                    VPN Gate 库存（vpngate:pool:v2）与链式节点（chain:nodes:v1）任何情况下都直读 KV
+ * Bindings necesarios: ADMIN (contraseña del panel) y KV (namespace).
+ * Opcionales: ADMIN_RAW_BASE (de dónde se sirve el panel), KV_CACHE_TTL (segundos).
  *
- * 路由
- *   GET  /                    登录页（反代 raw，失败回退内置页）
- *   POST /api/login           登录（失败计数为 isolate 级纯内存，不读不写 KV，见第 11.1 节）
- *   POST /api/logout          退出
- *   GET  /api/status          面板状态（自动创建订阅 token）
- *   GET  /api/subtoken        取当前订阅 token（明文）
- *   POST /api/subtoken/reset  重置订阅 token
- *   POST /api/reg             注册 WARP 凭证
- *   GET  /api/keys            导出完整凭证（含私钥，仅管理员）
- *   POST /api/check           验证一个链式代理（socks5 / http / https）的出口 IP 与可用性
- *   GET  /api/chain           列出全部链式落地节点
- *   POST /api/chain           添加链式落地节点（携带有效 verifyToken 免重复验证，否则一律由后端重新验证后写入 KV）
- *   DELETE /api/chain?id=...  删除指定 id 的链式落地节点
- *   GET  /sub?token=...       订阅配置（按 UA 分流：UA 含 shadowrocket 返回小火箭订阅，
- *                             其余返回 mihomo YAML；YAML 会附带 VPN Gate OpenVPN 落地节点，见第 8.2 节；
- *                             来源 IP 为 IPv6 时额外追加各协议 ipv6s 字段的补充节点（端口复用 ports），否则保持 IPv4 输出不变）
- *   GET  /stats               公开统计（免鉴权、不读 KV；别名 /api/stats）：实时拉取 admin/ips.json 后
- *                             输出 JSON `{"ok":true,"AmneziaWG":n,"MASQUE_H2":n,"MASQUE_H3":n,"total":n}`（详见 handleStats）
- *   GET  /admin               301 -> /admin/
- *   GET  /admin/*             反代管理页静态资源
+ * Rutas: / (login), /admin/* (panel), /api/* (login, estado, token, registro,
+ * claves, proxies encadenados), /sub (suscripción con token), /stats (público).
  * ========================================================================== */
 
-/* ------------------------------ 1. 常量 ------------------------------ */
+/* ------------------------------ 1. Constantes ------------------------------ */
 
 const DEFAULT_RAW_BASE =
     "https://raw.githubusercontent.com/willljp93/Warp.yaml/refs/heads/main/admin";
 
-// 本地兜底注册入口：路径前缀与 api.cloudflareclient.com 上的版本路径一一对应。
-// 在线列表拉取成功且校验通过时优先使用在线入口；拉取失败 / 超时 / 校验不通过时回退到这里。
-// 每次注册 API 调用前都会随机打乱当次入口顺序（见 regProxyOrder），
-// 第一个入口失败就换下一个，起到分流与容错的作用。
-// 注意：入口地址属内部实现细节，不得出现在响应文案、注释或日志里。
+// Registro WARP: directo contra la API oficial de Cloudflare, sin intermediarios.
 const REG_PROXIES = [
     // Endurecido: registro directo contra la API oficial de Cloudflare, sin intermediarios.
     "https://api.cloudflareclient.com",
 ];
 
-// 在线注册入口列表地址与拉取 / 缓存策略：
-// 成功缓存 5 分钟，超时 4 秒，失败冷却 1 分钟；失败时一律回退本地 REG_PROXIES（不沿用旧在线缓存）。
+// Lista online de entradas de registro: desactivada en esta versión endurecida.
 const REG_PROXIES_ONLINE_URL = ""; // Endurecido: sin lista online de terceros.
 const REG_PROXIES_ONLINE_TIMEOUT_MS = 4000;
 const REG_PROXIES_ONLINE_TTL_MS = 5 * 60 * 1000;
 const REG_PROXIES_FAIL_COOLDOWN_MS = 60 * 1000;
 
-// 注册端点降级链：path 与 ver（CF-Client-Version）必须严格对应，否则直接被拒。
-// 每个注册入口内部按此顺序依次尝试，一个入口的全部版本都失败后才换下一个入口。
+// Cadena de versiones de la API de registro: path y ver deben corresponderse.
 const REG_ENDPOINTS = [
     { path: "/v0a4471", ver: "a-6.35-4471", ua: "WARP for Android" },
     { path: "/v0a2158", ver: "a-6.11-2223", ua: "okhttp/3.12.1" },
@@ -77,28 +41,22 @@ const REG_ENDPOINTS = [
     { path: "/v0i1909051800", ver: "a-6.5-1909", ua: "okhttp/3.12.1" },
 ];
 
-// 边缘（peer）侧的固定常量
+// Constantes del borde MASQUE de Cloudflare.
 const EDGE_SNI = "consumer-masque.cloudflareclient.com";
 const EDGE_URI = "https://cloudflareaccess.com";
 const WG_SERVER_PUBLIC_KEY = "bmXOC+F1FxEMF9dyiK2H5/1SUtzH0JuVo51h2wPfgyo=";
-// 边缘 pinning 公钥（PKIX DER -> base64）。PATCH 响应会给出，这里只作兜底。
+// Clave pública del borde (reserva; la respuesta PATCH trae la suya).
 const EDGE_PUBLIC_KEY_FALLBACK =
     "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEIaU7MToJm9NKp8YfGxR6r+/h4mcG7SxI8tsW8OR1A5tv/zCzVbCRRh2t87/kxnP6lAy0lkr7qYwu+ox+k3dr6w==";
 
-// KV 键名（全项目统一，勿改）
+// Claves KV: no cambiar, ya hay datos guardados con estos nombres.
 const KV_WG = "warp:wg:v1";
 const KV_MASQUE = "warp:masque:v1";
 const KV_SUB_TOKEN = "auth:subToken";
-// 订阅 token 记录 {token, ts}：故意不进 KV 内存缓存，每次直读（重置后旧 token 立刻失效，见第 3.1 节）。
-// 注：登录失败计数不再落 KV，改为 isolate 级内存 Map（第 11.1 节 LOGIN_FAIL_STORE）。
-// 旧版本曾写入的登录失败计数 KV 键已废弃，本版本对它不再有任何读 / 写 / 删操作。
-// VPN Gate 落地节点库存快照：{at, nodes}（详见第 8.2 节）。每次 YAML /sub 先直读它，
-// 上游成功后立刻用最新版（≤24 个）原样覆写，不设过期；上游失败保持原样。
-// v2：KV 键沿用 v2；节点展示名升级为「<国旗> <中文国名>-<住宅/机房>-<n>」（国旗与国名间有一个空格，如 🇯🇵 日本-住宅-1），
-// 旧 key（VPNGate-CC-n 命名）不再读取；v2 库存里的旧名（JP住宅-1）读入时自动迁移成新展示名
+// El token de suscripción se lee siempre directo de KV, sin caché: al reiniciarlo, el enlace viejo muere al instante.
+// Inventario VPN Gate en KV (desactivado por defecto).
 const KV_VPNGATE = "vpngate:pool:v2";
-// 链式落地节点列表（手工添加 / CM 代理池添加），JSON 数组，元素结构见第 12 节；
-// 每次读取都直读 KV（不进 KV 内存缓存），写入后立即生效。
+// Proxies encadenados en KV (desactivados por defecto); lectura directa, sin caché.
 const KV_CHAIN = "chain:nodes:v1";
 
 // Endurecido: salidas por terceros desactivadas por defecto.
@@ -106,23 +64,21 @@ const ENABLE_VPNGATE = false;
 const ENABLE_CHAIN_PROXIES = false;
 
 const COOKIE_NAME = "warp_auth";
-const COOKIE_MAX_AGE = 2592000;          // 30 天
-const LOGIN_FAIL_LIMIT = 5;              // 同一 IP 连续失败上限（isolate 级内存计数，见第 11.1 节）
-const LOGIN_FAIL_TTL = 600;              // 失败计数窗口（秒，滑动：每次失败后重算 expireAt）
-const LOGIN_FAIL_STORE_MAX = 4096;       // 内存计数条目上限，防伪造 CF-Connecting-IP 打爆内存
+const COOKIE_MAX_AGE = 2592000;          // 30 días
+const LOGIN_FAIL_LIMIT = 5;              // fallos seguidos por IP antes de bloquear (memoria del isolate)
+const LOGIN_FAIL_TTL = 600;              // ventana de conteo de fallos, en segundos
+const LOGIN_FAIL_STORE_MAX = 4096;       // tope de IPs contadas, para que no llenen la memoria
 
 const JSON_HEADERS = { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" };
 const TEXT_HEADERS = { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" };
 const HTML_HEADERS = { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" };
-// 已登录访问登录页时直接跳转面板。跳转结果取决于请求方是否持有有效会话，
-// 必须 no-store，避免被浏览器 / CDN 缓存后误发给未登录用户（或让已登录用户卡在登录页）。
+// no-store: la respuesta depende de la sesión, no debe cachearla nadie.
 const LOGIN_REDIRECT_HEADERS = { location: "/admin/", "cache-control": "no-store" };
 
 const te = new TextEncoder();
 
 /* ------------------------------ 2. MD5 ------------------------------ */
-/* Workers 无内置 MD5，这里实现标准 RFC 1321。仅用于派发会话标记与订阅 token，
- * 不承载密码学强度需求（真正保护的是 HttpOnly Cookie 与 ADMIN 明文）。 */
+/* Workers no trae MD5; implementación RFC 1321. Solo se usa donde no hace falta fuerza criptográfica. */
 
 const MD5_S = [
     7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
@@ -150,22 +106,15 @@ const MD5_K = [
     0xf7537e82, 0xbd3af235, 0x2ad7d2bb, 0xeb86d391,
 ];
 
-/** 32 位字按小端序输出 8 位十六进制。 */
 function hexLE(v) {
     let out = "";
     for (let i = 0; i < 4; i++) out += ((v >>> (i * 8)) & 0xff).toString(16).padStart(2, "0");
     return out;
 }
 
-/**
- * 计算字符串（UTF-8 编码）的 MD5，返回 32 位小写十六进制。
- * @param {unknown} input 任意值，内部转字符串
- * @returns {string}
- */
 function md5(input) {
     const bytes = te.encode(String(input === null || input === undefined ? "" : input));
     const len = bytes.length;
-    // 填充后长度：len + 1 + pad + 8，向上取 64 的整数倍
     const total = ((len + 8) >> 6) * 64 + 64;
     const buf = new Uint8Array(total);
     buf.set(bytes, 0);
@@ -196,15 +145,9 @@ function md5(input) {
     return hexLE(a0) + hexLE(b0) + hexLE(c0) + hexLE(d0);
 }
 
-/* ------------------------------ 3. 小工具 ------------------------------ */
+/* ------------------------------ 3. Utilidades ------------------------------ */
 
-/**
- * 字节数组 → 标准 Base64（非 URL-safe）。
- * 用分块的 String.fromCharCode 而不是 `...u8` 展开：整份订阅正文可达数十 KB，
- * 一次性展开参数会触碰引擎的参数个数 / 调用栈上限。
- * @param {Uint8Array} u8 字节数组
- * @returns {string} Base64 文本
- */
+/** Bytes a Base64 estándar, por bloques para no reventar la pila con textos grandes. */
 const b64 = (u8) => {
     const CHUNK = 0x8000;
     let bin = "";
@@ -222,7 +165,7 @@ function json(data, status = 200) {
 function text(body, status = 200) {
     return new Response(body, { status, headers: TEXT_HEADERS });
 }
-/** 订阅类 404：不返回任何提示，避免暴露凭证状态。 */
+/** 404 de suscripción: sin pistas sobre el estado de las credenciales. */
 function subNotFound() {
     return new Response("Not Found", { status: 404, headers: TEXT_HEADERS });
 }
@@ -232,7 +175,7 @@ function rawBase(env) {
     return (v || DEFAULT_RAW_BASE).replace(/\/+$/, "");
 }
 
-/** 常数时间字符串比较：逐字符异或累加，不提前返回。 */
+/** Comparación en tiempo constante, sin salir antes de tiempo. */
 function safeEqual(a, b) {
     const x = String(a === null || a === undefined ? "" : a);
     const y = String(b === null || b === undefined ? "" : b);
@@ -244,90 +187,24 @@ function safeEqual(a, b) {
     return diff === 0;
 }
 
-/* ------------------------- 3.1 KV 内存缓存层 -------------------------
- *
- * 背景：KV 的每日读额度很紧（免费额度一天 10 万次读）。管理面板打开一轮（/api/status、
- * /api/keys、/api/subtoken）与每次 /sub 拉订阅都要读凭证类键（warp:wg:v1、warp:masque:v1
- * 各 1 次），模板被大量拉取时额度先被读请求耗尽。因此在这里建一层模块级内存缓存，把热路径
- * 的凭证类 KV 读降到「每个 isolate 生命周期内基本每类数据各一次」。
- *
- * 故意不进本缓存、每次直读 KV 的键（每请求各 1 次 get，不受 TTL 影响）：
- *   - auth:subToken（订阅 token 记录）：/api/status、/api/subtoken、/sub 每次都直读。
- *     重置链接必须跨 isolate 尽快生效——缓存 300s 会让别的实例继续接受旧 token。
- *   - vpngate:pool:v2（VPN Gate 落地节点库存）：每次 YAML /sub 都要读真实库存并在上游
- *     成功后立刻覆写（详见下文「不进白名单的键」）。
- *   - 登录失败计数：根本不在 KV 里，是 isolate 级纯内存 Map（见第 11.1 节）。
- *
- * 设计
- *   - 隔离：缓存以 env.KV 绑定对象为键（WeakMap）。不同绑定 / 不同测试 mock 之间绝不串
- *     数据；绑定对象本身被回收时整份缓存随之消失。
- *   - 内容：KV 里存的解析后的 JSON 对象，只有 WARP 凭证两个键——warp:wg:v1（AmneziaWG）
- *     与 warp:masque:v1（MASQUE）。命中时不再调用 env.KV.get。
- *   - TTL：默认 KV_CACHE_TTL_MS（300s，即 5 分钟），可用环境变量 env.KV_CACHE_TTL（单位：秒）
- *     覆盖；非法值回退默认，0 或负数彻底关闭缓存（全部读写直连 KV，行为与改动前等价）。
- *     默认值与硬上限相同（KV_CACHE_TTL_MAX_MS = 300s）：配置值超过上限一律截断为 300s，
- *     无法把缓存 TTL 调到 5 分钟以上。TTL 是凭证缓存的跨 isolate 最终一致上限：别的实例
- *     重新初始化覆盖 wg / masque 凭证后，本实例最多在一个 TTL 内仍按旧值服务
- *     （订阅 token 重置不走缓存，改完直读即刻生效，见上）。过期后惰性回源。
- *   - 写穿透：kvPutJson 成功写入后立刻刷新缓存（expireAt = now + TTL）。注册 / 重新初始化
- *     写入 wg、masque 凭证之后，同实例下一次读一定是最新值。写 auth:subToken、
- *     vpngate:pool:v2 不在白名单，没有写穿透可言：后续读一律直读 KV，天然拿到刚写入的新值。
- *   - 并发去重：同一 key 同一时刻只发一次 env.KV.get，并发调用方共享同一个 in-flight
- *     Promise；Promise 结束（成功或失败）立即摘掉记录，临时失败不会被固化。
- *   - 失败不缓存：KV 返回空 / JSON 损坏时只去重不写缓存，避免初始化完成后长期读到空值。
- *   - 对象防污染：缓存本体只在内部持有，进出都做一次浅拷贝（cloneKvCachedValue），调用方
- *     原地改对象不会污染缓存；嵌套结构（元素对象，以及带 nodes 数组时只额外复制一层数组）
- *     按只读约定共享。
- *   - 不进白名单的键（一律直连 KV）有两类：
- *     1) auth:subToken：订阅 token 的安全撤销语义要求「重置即生效」。本缓存是 isolate 级、
- *        默认 5 分钟，一旦缓存它，别处 /api/subtoken/reset 之后本实例仍会用旧 token 放行
- *        /sub 最长 300s。因此 readSubTokenRecord / readSubToken 显式走 kvReadJsonDirect，
- *        每请求 1 次 get（/api/status、/api/subtoken、/sub 各 1 次）。
- *     2) vpngate:pool:v2（VPN Gate 落地节点库存）：每次 YAML /sub 都要读「真实库存」——
- *        上游成功要立即用最新版覆写它，上游失败要靠它兜底；一旦被 isolate 内存缓存 5 分钟，
- *        同实例会拿旧库存覆盖新写的池 / 看不到别处写入的库存。因此该键的 kvJson / kvPutJson
- *        一律直连 KV（每请求 1 次 get、上游成功时 1 次 put）。
- *   - 安全状态不进本缓存：登录防爆破计数早已不落 KV，现在是 isolate 级纯内存 Map
- *     （LOGIN_FAIL_STORE，按 IP 计数、10 分钟滑动 TTL、带容量上限，详见第 11.1 节），
- *     全程不读不写 KV，也不经过本缓存层。其语义是「单 isolate 尽力限流」：跨 isolate
- *     不同步、实例重启后计数重置；安全底线仍然是足够强的 ADMIN 密码。
- *
- * 为什么不用 wrangler.toml 声明 KV_CACHE_TTL：wrangler.toml 已开 keep_vars = true，
- * 在 Cloudflare 面板（Workers / Pages 的环境变量）里直接加这个变量即可，无需改配置。
- * ------------------------------------------------------------------------- */
+/* ------------------------- 3.1 Caché KV en memoria -------------------------
+ * Solo cachea las credenciales WARP (warp:wg:v1 y warp:masque:v1), 5 minutos,
+ * para ahorrar lecturas KV. El token de suscripción, VPN Gate y los proxies
+ * encadenados se leen siempre directo: reiniciar el token debe surtir efecto
+ * al instante en cualquier isolate. Los fallos de lectura no se cachean. */
 
-/**
- * 走内存缓存的 KV 键白名单：仅 WARP 凭证（warp:wg:v1 / warp:masque:v1）。
- * 订阅 token（auth:subToken）、VPN Gate 库存（vpngate:pool:v2）与安全状态都不在其中，
- * 登录失败计数根本不落 KV——理由见第 3.1 节。
- */
+/** Claves KV que sí pasan por la caché en memoria: solo las credenciales WARP. */
 const KV_CACHE_KEYS = new Set([KV_WG, KV_MASQUE]);
-/** 默认缓存 TTL（毫秒，5 分钟）：也是默认值与上限，同时是凭证缓存的跨 isolate 最终一致最大延迟。 */
 const KV_CACHE_TTL_MS = 300000;
-/** 缓存 TTL 硬上限（毫秒，5 分钟）：env.KV_CACHE_TTL 超过它时一律截断到该值。 */
 const KV_CACHE_TTL_MAX_MS = 300000;
 
-/**
- * env.KV 对象 -> { map: Map<key, {value, expireAt}>, version: number }。
- * version 在写穿透与 clearKvCache 时递增：正在进行的读只要发现版本变了就不回写缓存，
- * 避免「读旧值」的并发请求把刚写入的新值盖回去。
- */
 const KV_CACHE_STORE = new WeakMap();
-/** env.KV 对象 -> Map<key, Promise>：同一 key 的并发读共享一个 in-flight Promise。 */
 const KV_CACHE_INFLIGHT = new WeakMap();
 
-/** 能否作为 WeakMap 键（正常是 KV 命名空间绑定对象，测试里可能是普通对象）。 */
 function isKvCacheHost(v) {
     return !!v && (typeof v === "object" || typeof v === "function");
 }
 
-/**
- * 解析缓存 TTL（毫秒）。env.KV_CACHE_TTL 单位为秒；缺失 / 非法值回退默认（300s）；
- * 0 或负数返回 0 表示关闭缓存；正值超过上限（300s）时截断为 KV_CACHE_TTL_MAX_MS。
- * 例：60 → 60000，300 → 300000，600 → 300000（截断），0.05 → 50，0 / -1 → 0。
- * @param {object|null|undefined} env Worker 环境
- * @returns {number} 毫秒；返回 0 表示缓存关闭，最大不超过 KV_CACHE_TTL_MAX_MS
- */
 function kvCacheTtlMs(env) {
     const raw = env ? env.KV_CACHE_TTL : undefined;
     if (typeof raw === "number") {
@@ -341,16 +218,13 @@ function kvCacheTtlMs(env) {
         if (!Number.isFinite(n)) return KV_CACHE_TTL_MS;
         return n > 0 ? Math.min(n * 1000, KV_CACHE_TTL_MAX_MS) : 0;
     }
-    // undefined / null / 布尔等其它类型：按未配置处理
     return KV_CACHE_TTL_MS;
 }
 
-/** 该 key 是否在缓存白名单内。 */
 function isKvCacheKey(key) {
     return KV_CACHE_KEYS.has(String(key));
 }
 
-/** 取（或懒建）某个 KV 绑定上的缓存容器。 */
 function kvCacheHolder(kv) {
     let holder = KV_CACHE_STORE.get(kv);
     if (!holder) {
@@ -360,7 +234,6 @@ function kvCacheHolder(kv) {
     return holder;
 }
 
-/** 取（或懒建）某个 KV 绑定上的 in-flight 去重表。 */
 function kvInflightOf(kv) {
     let table = KV_CACHE_INFLIGHT.get(kv);
     if (!table) {
@@ -370,12 +243,7 @@ function kvInflightOf(kv) {
     return table;
 }
 
-/**
- * 缓存值浅拷贝：返回副本而不是缓存本体，防止调用方原地改对象污染缓存。
- * 带 nodes 数组的对象额外复制一层 nodes 数组（元素对象按只读约定共享）。
- * @param {object|null} value 缓存中的对象
- * @returns {object|null} 浅拷贝
- */
+/** Copia superficial del valor cacheado, para que nadie modifique el original. */
 function cloneKvCachedValue(value) {
     if (!value || typeof value !== "object") return value;
     if (Array.isArray(value)) return value.slice();
@@ -384,13 +252,7 @@ function cloneKvCachedValue(value) {
     return copy;
 }
 
-/**
- * 直读 KV 并解析 JSON（不走缓存的唯一实现；env.KV.get 抛错则向上抛）。
- * 空值 / 非对象 / JSON 损坏统一返回 null。
- * @param {object} env Worker 环境
- * @param {string} key KV 键
- * @returns {Promise<object|null>}
- */
+/** Lee KV directo y parsea JSON; vacío o corrupto devuelve null. */
 async function kvReadJsonDirect(env, key) {
     const raw = await env.KV.get(key);
     if (!raw) return null;
@@ -402,19 +264,10 @@ async function kvReadJsonDirect(env, key) {
     }
 }
 
-/**
- * 读 KV JSON（内存缓存 + 并发去重）。命中未过期直接返回副本，不发 kv.get；
- * 未命中时同一 key 只发一次 kv.get，并发调用方共享同一个 Promise。
- * KV 抛错时向上抛（与 readSubTokenRecord / readSubToken 的直读语义一致，
- * 需要吞掉错误的调用方自己 try/catch，见 kvJson）。
- * @param {object} env Worker 环境
- * @param {string} key KV 键
- * @returns {Promise<object|null>} 解析后的对象副本；缺失 / 损坏为 null
- */
+/** Lee KV JSON con caché y deduplicación de lecturas simultáneas. */
 async function kvGetJsonCached(env, key) {
     const kv = env && env.KV;
     const ttlMs = kvCacheTtlMs(env);
-    // 旁路：缓存关闭（KV_CACHE_TTL<=0）、非白名单键、KV 绑定不可用 → 直连 KV
     if (ttlMs <= 0 || !isKvCacheKey(key) || !isKvCacheHost(kv)) {
         return cloneKvCachedValue(await kvReadJsonDirect(env, key));
     }
@@ -430,7 +283,6 @@ async function kvGetJsonCached(env, key) {
     const versionAtStart = holder.version;
     const task = (async () => {
         const value = await kvReadJsonDirect(env, key);
-        // 只回填「读到对象」且期间没被写入 / 清理过的结果
         if (value !== null && holder.version === versionAtStart) {
             const ttl = kvCacheTtlMs(env);
             if (ttl > 0) holder.map.set(key, { value, expireAt: Date.now() + ttl });
@@ -441,36 +293,22 @@ async function kvGetJsonCached(env, key) {
     try {
         return cloneKvCachedValue(await task);
     } finally {
-        // 无论成功失败都摘掉 in-flight 记录，避免一次临时失败被永久固化
         if (inflight.get(key) === task) inflight.delete(key);
     }
 }
 
-/**
- * 写穿透：KV 写成功后同步刷新内存缓存（只对白名单 key、且值确实是对象时生效）。
- * 同时递增 version，让还在飞行的旧读请求放弃回写缓存。
- * @param {object} env Worker 环境
- * @param {string} key KV 键
- * @param {object} value 刚写入的值
- * @returns {void}
- */
+/** Tras escribir en KV, refresca la caché en memoria (solo claves cacheables). */
 function kvCacheWriteThrough(env, key, value) {
     const kv = env && env.KV;
     const ttlMs = kvCacheTtlMs(env);
     if (ttlMs <= 0 || !isKvCacheKey(key) || !isKvCacheHost(kv)) return;
-    if (!value || typeof value !== "object") return;   // 与读路径一致：只缓存对象形态
+    if (!value || typeof value !== "object") return;
     const holder = kvCacheHolder(kv);
     holder.map.set(key, { value: cloneKvCachedValue(value), expireAt: Date.now() + ttlMs });
     holder.version += 1;
 }
 
-/**
- * 清空 KV 内存缓存（强制回源），供自检 / 测试复用。
- * 同时递增版本号并摘掉 in-flight 记录：正在进行中的读不会再把旧值写回缓存。
- * @param {object} kv KV 绑定对象（即 env.KV）；不可用作键时无效果
- * @param {string} [key] 指定键；省略则清空该绑定上的全部键
- * @returns {void}
- */
+/** Vacía la caché KV en memoria (para pruebas). */
 function clearKvCache(kv, key) {
     if (!isKvCacheHost(kv)) return;
     const holder = KV_CACHE_STORE.get(kv);
@@ -487,13 +325,7 @@ function clearKvCache(kv, key) {
     }
 }
 
-/**
- * 读 KV JSON（走内存缓存，见第 3.1 节；不在白名单的键如 auth:subToken、vpngate:pool:v2 直连 KV）。
- * 缺失 / 值损坏 / KV 抛错一律返回 null。
- * @param {object} env Worker 环境
- * @param {string} key KV 键
- * @returns {Promise<object|null>} 解析结果副本
- */
+/** Lee un JSON de KV (con caché si la clave es cacheable). */
 async function kvJson(env, key) {
     try {
         return await kvGetJsonCached(env, key);
@@ -502,15 +334,7 @@ async function kvJson(env, key) {
     }
 }
 
-/**
- * 写 KV JSON；写成功后写穿透刷新内存缓存（见第 3.1 节；不在白名单的键如 auth:subToken、
- * vpngate:pool:v2 不写缓存）。
- * @param {object} env Worker 环境
- * @param {string} key KV 键
- * @param {object} value 待写入对象
- * @param {object} [options] KV put 选项（如 expirationTtl）
- * @returns {Promise<boolean>} 是否写入成功
- */
+/** Escribe un JSON en KV y actualiza la caché si aplica. */
 async function kvPutJson(env, key, value, options) {
     try {
         await env.KV.put(key, JSON.stringify(value), options);
@@ -527,9 +351,10 @@ function errText(e) {
     return msg.length > 200 ? msg.slice(0, 200) + "..." : msg;
 }
 
-/* ------------------------------ 4. 鉴权 ------------------------------ */
+/* ------------------------------ 4. Autenticación ------------------------------
+ * Sesión: token HMAC-SHA256 con caducidad, firmado con ADMIN y ligado a host
+ * y navegador. La contraseña se compara por su SHA-256 en tiempo constante. */
 
-/** 请求维度指纹宿主：hostname 不含端口与协议，ua 缺省为空串。 */
 function requestHost(request) {
     try {
         return new URL(request.url).hostname;
@@ -601,7 +426,9 @@ function sessionCookie(value, maxAge) {
     return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`;
 }
 
-/* ------------------------------ 5. 订阅 token ------------------------------ */
+/* ------------------------------ 5. Token de suscripción ------------------------------
+ * Token aleatorio de 32 bytes. Se guarda en KV y se lee siempre directo, sin
+ * caché, para que al reiniciarlo el enlace viejo deje de funcionar al instante. */
 
 function randomHexToken() {
     const b = new Uint8Array(32);
@@ -612,27 +439,14 @@ function newSubToken(env, host, ua) {
     return randomHexToken(); // Endurecido: aleatorio criptográfico, no determinista.
 }
 
-/**
- * 生成"保证与上一条记录不同"的 token，并返回 { token, ts }。
- * 同一毫秒内连续重置会算出相同的 time-based 值，故时间戳取 max(now, 旧 ts + 1)，
- * 沿时间轴确定性递推（不引入随机数，保持 md5(派生键 + 时间戳) 的可复算性）；
- * 若仍有碰撞（理论上的 md5 碰撞），继续递推，最多再尝试 5 次。
- */
+/** Genera un token distinto del anterior, incluso reiniciando en el mismo milisegundo. */
 function uniqueSubToken(env, host, ua, previous) {
     let token = randomHexToken();
     while (previous && token === previous.token) token = randomHexToken();
     return { token, ts: Date.now() };
 }
 
-/**
- * 读取订阅 token 记录（含时间戳）；缺失或损坏时返回 { token: "", ts: 0 }。
- *
- * 显式直读 KV（kvReadJsonDirect），不经过任何内存缓存 / in-flight 缓存：
- * 重置链接必须跨 isolate 尽快生效，仅缓存 300s 会让别的实例继续放行旧 token。
- * env.KV.get 抛错则向上抛（由路由顶层 catch 统一转成 500 内部错误，与改动前一致）。
- * @param {object} env Worker 环境
- * @returns {Promise<{token: string, ts: number}>}
- */
+/** Lee el registro del token directo de KV; si falta o está corrupto, token vacío. */
 async function readSubTokenRecord(env) {
     const obj = await kvReadJsonDirect(env, KV_SUB_TOKEN);
     if (!obj) return { token: "", ts: 0 };
@@ -641,7 +455,7 @@ async function readSubTokenRecord(env) {
     return { token, ts };
 }
 
-/** 读取订阅 token；缺失（或值损坏）时按规则生成并写入 KV（幂等）。 */
+/** Devuelve el token actual; si no existe, lo crea y lo guarda. */
 async function ensureSubToken(env, host, ua) {
     const previous = await readSubTokenRecord(env);
     if (previous.token) return previous.token;
@@ -650,14 +464,7 @@ async function ensureSubToken(env, host, ua) {
     return next.token;
 }
 
-/**
- * 读取订阅 token 明文（/sub 鉴权用）；缺失 / 损坏返回空串。
- *
- * 同 readSubTokenRecord：显式直读 KV，不走 KV 内存缓存——重置后旧 token 必须立刻失效，
- * 不能被本 isolate 的 300s 缓存继续接受。env.KV.get 抛错向上抛（顶层 catch 转 500）。
- * @param {object} env Worker 环境
- * @returns {Promise<string>}
- */
+/** Token en claro para validar /sub; vacío si falta o está corrupto. */
 async function readSubToken(env) {
     const obj = await kvReadJsonDirect(env, KV_SUB_TOKEN);
     if (!obj) return "";
@@ -676,7 +483,8 @@ function maskId(id) {
 }
 
 /* ============================================================================
- * 6. X25519 / P-256 密钥对
+ * 6. Claves X25519 / P-256
+ * Generación de claves para WireGuard (X25519) y MASQUE (P-256).
  * ========================================================================== */
 
 const P25519 = (2n ** 255n) - 19n;
@@ -709,7 +517,7 @@ function x25519(scalar, base = 9n) {
     const k = Uint8Array.from(scalar);
     k[0] &= 248;
     k[31] &= 127;
-    k[31] |= 64;                       // WireGuard/X25519 标准 clamp
+    k[31] |= 64;
     const K = b2n(k);
     let x2 = 1n, z2 = 0n, x3 = base, z3 = 1n, swap = 0n;
     for (let t = 254; t >= 0; t--) {
@@ -767,7 +575,7 @@ async function newMasqueKeyPair() {
 
 function assertWgPrivateKey(k) {
     let n = -1;
-    try { n = ub64(k).length; } catch { /* 非法 base64 */ }
+    try { n = ub64(k).length; } catch { }
     if (n !== 32) {
         throw new Error(`La clave privada WG (private-key) debe ser base64 de 32 bytes; actualmente ${n < 0 ? "no es base64 válido" : "tiene " + n + " bytes"}`
             + (n === 121 ? " (esta es la clave privada SEC1 P-256 de MASQUE; no son intercambiables)" : ""));
@@ -781,7 +589,10 @@ function pemToB64Der(pem) {
 }
 
 /* ============================================================================
- * 7. 注册 WARP 凭证
+ * 7. Registro de credenciales WARP
+ * Directo contra api.cloudflareclient.com, probando la cadena de versiones de
+ * la API. Los errores hacia fuera son neutros: no exponen rutas ni respuestas
+ * del upstream; el detalle solo sirve para detectar limitación de velocidad.
  * ========================================================================== */
 
 class RegError extends Error {
@@ -792,8 +603,8 @@ class RegError extends Error {
     }
 }
 
-/** 第一步请求体：warp_enabled 必须写在 POST 里，否则隧道无出口流量。 */
-const 第一步请求体 = (wgPub) => ({
+/** Cuerpo del primer paso del registro: warp_enabled debe ir en el POST. */
+const firstStepBody = (wgPub) => ({
     key: wgPub,
     install_id: "",
     fcm_token: "",
@@ -811,18 +622,12 @@ function isRateLimited(status, bodyText) {
     return status === 429 || /error code:\s*1015/i.test(bodyText || "");
 }
 
-// 在线入口缓存状态（isolate 级内存）：初始值安全，模块顶层不发起任何请求。
+// Estado de la lista online de entradas (desactivada; memoria del isolate).
 let regProxiesOnlineCache = null;       // { list: string[], expiresAt: number } | null
-let regProxiesOnlineInflight = null;    // Promise<string[]> | null：单飞去重，保证 resolve 为可用数组
-let regProxiesOnlineRetryAfter = 0;     // 失败冷却截止时间戳（ms）
+let regProxiesOnlineInflight = null;
+let regProxiesOnlineRetryAfter = 0;
 
-/**
- * 严格校验并归一化在线注册入口数组。
- * 规则：必须是非空数组；每项为字符串且可解析为 http:/https: URL（不含 query/hash）；
- * 去首尾空白、去末尾 `/`、去重；任一元素非法或结果为空即整组判无效，返回 []。
- * @param {unknown} raw 上游 JSON 解析结果
- * @returns {string[]} 归一化后的合法 base 列表，或 [] 表示无效
- */
+/** Valida una lista de entradas de registro: URLs http/https sin query ni hash. */
 function normalizeRegProxyList(raw) {
     if (!Array.isArray(raw) || raw.length === 0) return [];
     const out = [];
@@ -845,15 +650,11 @@ function normalizeRegProxyList(raw) {
     return out.length > 0 ? out : [];
 }
 
-/**
- * 拉取在线注册入口列表（HTTP GET + AbortController 超时）。
- * 任何异常 / 超时 / 非 2xx / JSON 解析失败 / 校验失败都返回 null，绝不向外抛错，也不写日志。
- * @returns {Promise<string[]|null>} 合法非空列表，或 null 表示本次拉取失败
- */
+/** Descarga la lista online de entradas; cualquier fallo devuelve null. */
 async function fetchOnlineRegProxies() {
     const controller = new AbortController();
     const timer = setTimeout(() => {
-        try { controller.abort(); } catch { /* 忽略 */ }
+        try { controller.abort(); } catch { /* ignorar */ }
     }, REG_PROXIES_ONLINE_TIMEOUT_MS);
     try {
         const res = await fetch(REG_PROXIES_ONLINE_URL, {
@@ -872,25 +673,13 @@ async function fetchOnlineRegProxies() {
     }
 }
 
-/**
- * 获取本轮注册可用的候选入口（在线优先、本地兜底）。
- * - 成功缓存 TTL 内直接复用，不重复请求；
- * - 缓存过期或未命中时单飞拉取（并发共享同一个 Promise）；
- * - 拉取失败（含过期刷新失败）立即回退本地 REG_PROXIES，不沿用旧在线缓存，并进入失败冷却；
- * - 冷却期内直接返回本地 REG_PROXIES，不访问上游。
- * @returns {Promise<string[]>} 入口 base 数组副本
- */
+/** Entradas disponibles para registrar: online si hubiera, si no las locales. */
 async function loadRegProxies() {
     // Endurecido: solo el endpoint oficial de Cloudflare.
     return REG_PROXIES.slice();
 }
 
-/**
- * 打乱注册入口的尝试顺序（Fisher-Yates，随机源用 crypto.getRandomValues）。
- * 每次注册 API 调用前都调用一次，避免请求总是先落在同一个入口上。
- * @param {string[]} [sources] 候选入口数组，默认本地 REG_PROXIES
- * @returns {string[]} 入口 base 地址数组（新数组，不改动传入数组与 REG_PROXIES）
- */
+/** Mezcla el orden de intento de las entradas (Fisher-Yates con crypto). */
 function regProxyOrder(sources = REG_PROXIES) {
     const out = sources.slice();
     const rand = crypto.getRandomValues(new Uint32Array(out.length));
@@ -903,27 +692,12 @@ function regProxyOrder(sources = REG_PROXIES) {
     return out;
 }
 
-/**
- * 完成一次 WARP API 调用（fetch 直连注册入口）。
- * 尝试顺序：每轮注册先获取有效入口列表（在线优先、本地兜底）并随机打乱
- * -> 入口内按 REG_ENDPOINTS 版本降级链依次尝试
- * -> 一个入口全部失败后换另一个入口 -> 全部失败则抛 RegError。
- *
- * 失败时只抛出中性文案（不含入口地址 / 路径 / 上游响应），
- * 具体失败明细仅用于内部判定「是否限流」，不写响应、不落日志。
- * @param {string} path 例如 "/reg"
- * @param {string} method POST / PATCH
- * @param {object|null} body 请求体对象
- * @param {string|null} token 设备 token（PATCH 时需要）
- * @param {{tries:number}} stats 尝试计数（供上层汇报）
- * @returns {Promise<object>} 上游 JSON
- */
+/** Una llamada a la API de registro, probando entradas y versiones en orden. */
 async function regCall(path, method, body, token, stats) {
-    // 每轮注册只拉取/读取一次入口列表，绝不放进下面的入口或版本重试循环里
     const sources = await loadRegProxies();
     const entries = regProxyOrder(sources);
-    let attempts = 0;          // 总尝试次数（仅计数，不保留任何尝试明细）
-    let rateLimited = false;   // 是否出现过限流响应（决定上层 HTTP 状态码）
+    let attempts = 0;
+    let rateLimited = false;
 
     for (const base of entries) {
         for (const ep of REG_ENDPOINTS) {
@@ -946,32 +720,26 @@ async function regCall(path, method, body, token, stats) {
                 });
                 bodyText = await res.text();
             } catch {
-                // 网络异常通常与版本端点无关：整个入口不可用，直接换下一个入口
                 break;
             }
 
             if (isRateLimited(res.status, bodyText)) {
                 rateLimited = true;
-                continue;                        // 换下一个版本端点再试
+                continue;
             }
             if (!res.ok) {
-                continue;                        // 该版本端点不可用：换下一个版本端点
+                continue;
             }
             try {
                 const parsed = JSON.parse(bodyText);
-                // 旧版端点（/v0i1909051800）把设备包在 { result: {...} } 里，统一拆平；
-                // 现代版本端点是扁平对象，原样返回。
                 const data = parsed && typeof parsed === "object"
                     && parsed.result && typeof parsed.result === "object"
                     ? parsed.result
                     : parsed;
-                // 最小结构校验：不合格就当作该版本端点失败，继续降级链，避免写入空凭证。
-                // PATCH 响应不含 token，故仅 POST（token 为空）时要求 token。
                 if (!data || typeof data !== "object" || !data.id) continue;
                 if (!token && !data.token) continue;
                 return data;
             } catch {
-                // 响应不是 JSON：换下一个版本端点继续尝试
             }
         }
     }
@@ -982,18 +750,10 @@ async function regCall(path, method, body, token, stats) {
             : `El servicio de registro no está disponible por el momento. Inténtalo de nuevo más tarde (se hicieron ${attempts} intentos)`);
 }
 
-/** WireGuard reserved 兜底值：旧 KV 记录没有 reserved / client_id 缺失或非法时使用。 */
+/** reserved de WireGuard si el registro viejo no lo trae: [0, 0, 0]. */
 const WG_RESERVED_FALLBACK = [0, 0, 0];
 
-/**
- * 解析注册响应里的 `config.client_id`（Base64 文本）为 WireGuard 的 reserved 三字节。
- *
- * Cloudflare 客户端就是把 client_id 解码成 3 字节后填进 WireGuard 配置的 `reserved` 字段，
- * 因此这里只接受「解码后正好 3 字节」的 Base64；其它形状一律视为缺失。
- *
- * @param {unknown} clientId 注册响应里的 config.client_id
- * @returns {number[]|null} 形如 [b0, b1, b2]；缺失/非法时返回 null
- */
+/** Convierte el client_id del registro en los 3 bytes reserved de WireGuard. */
 function parseWgReserved(clientId) {
     if (typeof clientId !== "string") return null;
     const raw = clientId.trim();
@@ -1003,15 +763,11 @@ function parseWgReserved(clientId) {
         if (bytes.length !== 3) return null;
         return [bytes[0], bytes[1], bytes[2]];
     } catch {
-        return null;                       // 非法 Base64：按缺失处理
+        return null;
     }
 }
 
-/**
- * 校验 reserved 是否合法（正好 3 个 0-255 整数）。
- * @param {unknown} value 候选值（KV 记录里的 dev.reserved）
- * @returns {number[]|null} 合法时返回新的三元数组（元素统一为数字）；非法返回 null
- */
+/** reserved válido: exactamente 3 enteros de 0 a 255. */
 function normalizeWgReserved(value) {
     if (!Array.isArray(value) || value.length !== 3) return null;
     const out = [];
@@ -1023,15 +779,7 @@ function normalizeWgReserved(value) {
     return out;
 }
 
-/**
- * 取一个 WireGuard 设备的 reserved，兼容旧 KV 记录（无 reserved 字段）。
- *
- * 优先级：dev.reserved（已校验）→ dev.clientId（Base64 解码 3 字节）→ 兜底 [0, 0, 0]。
- * 本函数永不抛错，坏记录只会退化成兜底值，保证订阅生成不受影响。
- *
- * @param {object|null|undefined} dev AmneziaWG 设备记录（KV warp:wg:v1）
- * @returns {number[]} 形如 [b0, b1, b2] 的三元数组
- */
+/** reserved de un dispositivo, compatible con registros viejos de KV. */
 function wgReserved(dev) {
     if (!dev || typeof dev !== "object") return [...WG_RESERVED_FALLBACK];
     return normalizeWgReserved(dev.reserved)
@@ -1039,10 +787,10 @@ function wgReserved(dev) {
         || [...WG_RESERVED_FALLBACK];
 }
 
-/** AWG 用：只做第一步，保持 tunnel_type=wireguard。 */
+/** Registro WireGuard: un solo paso, tunnel_type=wireguard. */
 async function registerWireguard(stats) {
     const kp = newWgKeyPair();
-    const j = await regCall("/reg", "POST", 第一步请求体(kp.publicKey), null, stats);
+    const j = await regCall("/reg", "POST", firstStepBody(kp.publicKey), null, stats);
     const clientId = (j.config && typeof j.config.client_id === "string") ? j.config.client_id : "";
     const dev = {
         privateKey: kp.privateKey,
@@ -1053,9 +801,9 @@ async function registerWireguard(stats) {
             && j.config.interface.addresses.v4) || "172.16.0.2",
         addressV6: (j.config && j.config.interface && j.config.interface.addresses
             && j.config.interface.addresses.v6) || "",
-        // WireGuard reserved（3 字节）：来自注册响应的 config.client_id，缺失/非法时兜底 0,0,0
+        // reserved (3 bytes) desde el client_id; si falta, [0,0,0]
         reserved: parseWgReserved(clientId) || [...WG_RESERVED_FALLBACK],
-        clientId,                          // 保留原值（Base64），供排查与旧记录同构回退
+        clientId,
         deviceId: j.id,
         token: j.token,
         warpEnabled: !!j.warp_enabled,
@@ -1066,15 +814,15 @@ async function registerWireguard(stats) {
         try {
             await regCall(`/reg/${dev.deviceId}`, "PATCH", { warp_enabled: true }, dev.token, stats);
             dev.warpEnabled = true;
-        } catch { /* 保持 false，上层可见 */ }
+        } catch { }
     }
     return dev;
 }
 
-/** MASQUE 用：第一步建 wireguard 设备 -> 第二步 PATCH 换成 secp256r1/masque。 */
+/** Registro MASQUE: primero se crea como WireGuard y luego PATCH a secp256r1/masque. */
 async function registerMasque(stats) {
     const throwaway = newWgKeyPair();
-    const j1 = await regCall("/reg", "POST", 第一步请求体(throwaway.publicKey), null, stats);
+    const j1 = await regCall("/reg", "POST", firstStepBody(throwaway.publicKey), null, stats);
 
     const kp = await newMasqueKeyPair();
     const j2 = await regCall(`/reg/${j1.id}`, "PATCH", {
@@ -1105,7 +853,7 @@ async function registerMasque(stats) {
     };
 }
 
-// 同一 isolate 内的注册去重
+// Deduplicación de registros simultáneos dentro del isolate.
 const PENDING = Object.create(null);
 
 async function dedupe(key, fn) {
@@ -1119,7 +867,7 @@ async function dedupe(key, fn) {
     }
 }
 
-/** 凭证摘要（绝不包含 privateKey / token）。 */
+/** Resumen de credenciales para el panel: nunca incluye clave privada ni token. */
 function wgSummary(dev) {
     if (!dev) return null;
     return {
@@ -1219,11 +967,9 @@ async function handleReg(env, request) {
     return json(body);
 }
 
-function 随机SNI域名() {
-    const 域名列表 = [
-        // 主站与分享（4）
+function randomSniDomain() {
+    const domainList = [
         "www.temu.com", "m.temu.com", "app.temu.com", "share.temu.com",
-        // 区域站点（27）
         "us.temu.com", "us-ds.temu.com", "uk.temu.com", "eu.temu.com",
         "de.temu.com", "fr.temu.com", "it.temu.com", "es.temu.com",
         "nl.temu.com", "pl.temu.com", "pt.temu.com", "se.temu.com",
@@ -1232,7 +978,6 @@ function 随机SNI域名() {
         "au.temu.com", "nz.temu.com", "jp.temu.com", "kr.temu.com",
         "sg.temu.com", "za.temu.com", "qa.temu.com",
         "global.temu.com", "locale.temu.com",
-        // 流量网关（23，统一 403）
         "gslb.temu.com", "gw-gslb-us.temu.com",
         "gw-us.temu.com", "gw-eu.temu.com", "gw-euo.temu.com", "gw-usg.temu.com",
         "gw-default-us.temu.com", "gw-b-us.temu.com", "us-gw-b.temu.com",
@@ -1241,38 +986,29 @@ function 随机SNI域名() {
         "gw-c-jp.temu.com", "gw-c-sg.temu.com", "gw-c-br.temu.com", "gw-c-qa.temu.com",
         "gw-cp-us-isp.temu.com",
         "gw-cfile-us.temu.com", "gw-cfile-eu.temu.com",
-        // API 接口（6，403 需鉴权）
         "api.temu.com", "api-us.temu.com", "api-usg.temu.com",
         "api-eu.temu.com", "api-euo.temu.com", "openapi.temu.com",
-        // 商家与联盟（9）
         "seller.temu.com", "seller-eu.temu.com",
         "agentseller.temu.com", "agentseller-us.temu.com", "agentseller-eu.temu.com",
         "agentpartner.temu.com", "supplier.temu.com",
         "partner.temu.com", "influencer-program.temu.com",
-        // 广告与埋点（13，多为 204）
         "ads.temu.com", "us.ads.temu.com",
         "adtk-us.temu.com", "adtk-eu.temu.com",
         "matk-us-ds.temu.com", "matk-br-ds.temu.com", "us.matk.temu.com", "ca.matk.temu.com", "br.matk.temu.com",
         "pftk-us.temu.com", "pftk-eu.temu.com", "us.pftk.temu.com", "eu.pftk.temu.com",
         "thtk-us.temu.com", "thtk-eu.temu.com", "thtk-br.temu.com", "us.thtk.temu.com", "eu.thtk.temu.com", "br.thtk.temu.com",
         "gtm.temu.com", "gtm-us.temu.com", "dbm.temu.com",
-        // 邮件系统（10）
         "mxmail.temu.com", "mxmail-us.temu.com", "mxmail-usg.temu.com",
         "mxmail-eu.temu.com", "mxmail-in.temu.com",
         "mxmail-market.temu.com", "mxmail-market-us.temu.com", "mxmail-market-or.temu.com",
         "mail-252-217.temu.com", "mail-78-163.temu.com",
-        // 邮件投递 MTA（4，SendGrid 随机主机名）
         "o1.ptr1163.order.temu.com", "o1.ptr4103.order.temu.com",
         "o2.ptr1101.order.temu.com", "o5.ptr9479.order.temu.com",
-        // 文件 / 证书 / 订单（1）
         "logistics.temu.com",
         "pos-u.file.temu.com", "pos-eu.file.temu.com",
-        // 内部与运维（6）
         "doh.temu.com", "docs.temu.com", "careers.temu.com",
         "jobs.temu.com", "research.temu.com", "tax-da.temu.com",
-        // Cloudflare 前端（1，当前 530）
         "www-cf.temu.com",
-        // ── 以下 35 条当前 NXDOMAIN，仅存于证书日志，需要时取消注释 ──
         // "customer.temu.com", "file.temu.com", "order.temu.com",
         // "orders.temu.com", "user.temu.com",
         // "matk.temu.com", "pftk.temu.com", "thtk.temu.com",
@@ -1290,38 +1026,26 @@ function 随机SNI域名() {
         // "www.research.temu.com", "www.tax-da.temu.com", "2fwww.temu.com"
     ];
 
-    return 域名列表[Math.floor(Math.random() * 域名列表.length)];
+    return domainList[Math.floor(Math.random() * domainList.length)];
 }
 
 /* ============================================================================
- * 8. mihomo 订阅配置：模板内嵌 + 行级渲染（节点参数沿用 demo/注册warp.js 的已验证取值）
+ * 8. Suscripción mihomo: plantilla YAML + render por líneas
+ * Los marcadores __PROXIES__, __NODE_NAMES__, __CHAIN_PROXIES__,
+ * __VPNGATE_PROXIES__ y __LANDING_PROXIES__ se reemplazan al generar.
  * ========================================================================== */
 
-// 说明：ipv6 等全局字段由下方 MIHOMO_TEMPLATE 决定；CFG.enableIpv6 只控制节点内的 ipv6: 字段，
-// 打开它时需把模板里的 ipv6: false 同步改成 true。
+// ipv6 global lo manda la plantilla; CFG.enableIpv6 solo afecta a cada nodo.
 const CFG = {
     mtu: 1280,
     dns: ["1.1.1.1", "8.8.8.8"],
     masquePort: 443,
     enableIpv6: false,
-    // AWG 混淆参数（jc/jmin/jmax/i1）不写死全局值：见 awgObfsOption()，按设备私钥 + 端点派生。
-    // 端点配置：**按协议区分 IP 与端口，默认交叉展开（笛卡尔积：IP 外层、端口内层）**。
-    // 即 每个 IP × 每个端口 = 一个节点，序号按协议各自从 1 递增。
-    // 协议键各自独立：AmneziaWG / MASQUE_H2 / MASQUE_H3；H2 与 H3 仅小部分 IP 与端口重合，
-    // 因此新增 MASQUE_H2 单独控制 H2 的 IP 范围与端口，H3 继续沿用老的共享键 MASQUE。
-    // 兼容性：老字段 MASQUE 保持原样不动（已部署项目与旧 ips.json 仍按原语义工作）；
-    // 某个 MASQUE 协议未写自己的同名键时，才会回落到共享键 MASQUE（见 endpointConfig）。
-    // 实际节点数由下方配置展开决定。
-    // 写法：ips 是端点条目数组（字符串，或 {ip, port} 对象），ports 是端口数组（数字或字符串均可）。
-    // **自带端口的 ips 条目**（如 "engage.cloudflareclient.com:4500"、"211.47.66.131:50044"、
-    // "[2001:db8::1]:4500"，或 {ip, port} 对象）**只生成 1 个节点（就用该条目预设的端口）**，
-    // 不再与下方 ports 列表交叉展开；不带端口（或端口非法，如 "host:abc"、"host:70000"、"host:"）
-    // 的条目仍与 ports 列表交叉展开（端口一律以 ports 为准）。ips 的条目既可以是普通 IP / 域名 /
-    // IPv6 字面量，也可以是严格 IPv4 CIDR（如 "162.159.192.0/24"）：CIDR 条目**每次生成订阅时在该网段内随机取
-    // 一个主机地址**（prefix ≤ 30 排除网络地址与广播地址；/31、/32 不过滤，/32 即该地址本身），
-    // 每个 CIDR 条目仍只算 1 个 IP，展开顺序不变；非法 CIDR（如 "999.1.1.1/24"、"1.2.3.4/33"）
-    // 回退该协议缺省 IP，不会把带 "/" 的原始串写进节点。缺配置 / 缺 ips 回退该协议缺省 IP，缺 ports
-    // 回退缺省端口（AmneziaWG 2408、MASQUE 443）；非法端口同样回退。改这里即可换 IP / 端口。
+    // Ofuscación AmneziaWG: se deriva de la clave privada + endpoint (awgObfsOption).
+    // Endpoints por protocolo: cada IP se cruza con cada puerto (un nodo por cruce).
+    // Una entrada con puerto propio genera un solo nodo. Las entradas pueden ser IP,
+    // dominio, IPv6 o CIDR IPv4 (del CIDR se toma una IP al azar en cada suscripción).
+    // La clave compartida MASQUE se mantiene por compatibilidad con ips.json viejos.
     endpoints: {
         AmneziaWG: {
             ips: [
@@ -1342,11 +1066,11 @@ const CFG = {
                 "188.114.99.0/24",
             ],
 
-            // IPv6 补充端点（复用下方 ports）：仅当订阅请求来源是 IPv6 时追加；非 IPv6 请求完全不使用。
+            // Endpoints IPv6 extra: solo si la suscripción se pide desde una IPv6.
             ipv6s: ["2606:4700:d0::/48", "2606:4700:d1::/48"],
             ports: [2408, 500, 1701, 4500],
         },
-        // 老的共享字段：保持原值不改，旧部署 / 旧 ips.json 与 H3 缺省继续使用。
+        // Clave compartida vieja de MASQUE: compatibilidad, no cambiar.
         MASQUE: {
             ips: ["162.159.198.1", "162.159.198.2", "162.159.199.1", "162.159.199.2"],
             ipv6s: [
@@ -1357,7 +1081,7 @@ const CFG = {
             ],
             ports: [443, 500, 1701, 4500, 4443, 8443, 8095],
         },
-        // 新增字段：单独控制 MASQUE over HTTP/2（实测 198/199 两段除 .1 外均可用的区段）。
+        // MASQUE sobre HTTP/2, con su propio rango de IP.
         MASQUE_H2: {
             ips: ["162.159.198.0/24", "162.159.199.0/24"],
             ipv6s: ["2606:4700:103::/48", "2606:4700:104::/48"],
@@ -1366,60 +1090,36 @@ const CFG = {
     },
 };
 
-/* ---- 协议标签与端点缺省值（只在这一处定义，改这里即可全局换名 / 换缺省端口） ---- */
+/* ---- Etiquetas de protocolo y endpoints por defecto ---- */
 
-/** AmneziaWG 协议标签（节点名后缀 + 策略组名）。 */
 const PROTOCOL_AWG = "AmneziaWG";
-/** MASQUE over HTTP/2 协议标签。 */
 const PROTOCOL_H2 = "MASQUE_H2";
-/** MASQUE over HTTP/3 协议标签。 */
 const PROTOCOL_H3 = "MASQUE_H3";
-/** 协议固定顺序：决定节点块顺序与节点名顺序。 */
 const PROTOCOL_ORDER = [PROTOCOL_AWG, PROTOCOL_H2, PROTOCOL_H3];
-/** 端口合法区间（含两端）。 */
 const PORT_MIN = 1;
 const PORT_MAX = 65535;
-/** AmneziaWG 缺省端口（端点未显式写端口时使用）。 */
 const AWG_DEFAULT_PORT = 2408;
-/** MASQUE 缺省端口（CFG.masquePort 缺失/非法时的兜底）。 */
 const MASQUE_DEFAULT_PORT = 443;
-/** AmneziaWG 缺省端点 IP（端点参数为空时沿用原硬编码值）。 */
 const AWG_DEFAULT_IP = "162.159.192.1";
-/** MASQUE 缺省端点 IP（设备记录没有 serverV4 时使用）。 */
 const MASQUE_DEFAULT_IP = "162.159.198.2";
-/**
- * 老的 MASQUE 共享配置键（向下兼容，勿改）：
- * 已部署项目与旧 ips.json 只用 MASQUE 同时控制 H2 / H3；新配置可用协议同名键
- * （PROTOCOL_H2 / PROTOCOL_H3，如 MASQUE_H2）单独覆盖自己的 IP 范围与端口，
- * 未单独配置的协议才回落到此共享键。
- */
+/** Clave compartida vieja de MASQUE (compatibilidad con ips.json antiguos; no cambiar). */
 const MASQUE_ENDPOINT_KEY = "MASQUE";
-/** IPv4 点分十进制的段数。 */
 const IPV4_OCTET_COUNT = 4;
-/** IPv4 单段最大值。 */
 const IPV4_OCTET_MAX = 255;
-/** IPv4 最大 prefix 长度（/32）。 */
 const IPV4_PREFIX_MAX = 32;
-/** 32 位无符号整数空间大小（2^32），用于拒绝采样换算。 */
 const UINT32_SPACE = 4294967296;
 
-/* ---- 在线端点配置（admin/ips.json，与 CFG.endpoints 同结构） ---- */
+/* ---- Endpoints online (admin/ips.json, misma forma que CFG.endpoints) ---- */
 
-/**
- * 上游端点配置文件名：生成订阅时实时拉取 `${rawBase(env)}/ips.json`，
- * 与 `CFG.endpoints` 同结构（`{"AmneziaWG":{"ips":[...],"ports":[...]},"MASQUE":{...},"MASQUE_H2":{...}}`）。
- * 老部署 / 旧 ips.json 只写 `MASQUE` 时仍同时作用于 H2 与 H3（见 resolveEndpoints 的兼容处理）。
- * 拉取失败 / 结构非法一律回退内置 `CFG.endpoints`，不影响订阅生成。
- */
+/** Al generar la suscripción se lee ips.json; si falla, se usan los endpoints internos. */
 const IPS_JSON_FILE = "ips.json";
-/** 拉取上游端点配置的超时（毫秒），超时按失败处理（回退内置配置）。 */
+// tiempo límite para leer ips.json
 const IPS_JSON_TIMEOUT_MS = 3000;
-/** 上游端点配置 key 的合法形态：字母/数字开头，只含字母数字与 `_` `-`（挡住 `__proto__` 这类键）。 */
+// claves válidas de ips.json (bloquea cosas como __proto__)
 const IPS_JSON_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 
-// mihomo 订阅模板：直接编辑下方 YAML 即可
+// Plantilla mihomo: editar el YAML de abajo directamente.
 //（__PROXIES__ / __CHAIN_PROXIES__ / __NODE_NAMES__ / __VPNGATE_PROXIES__ / __LANDING_PROXIES__
-//  由 renderMihomoConfig 按行替换，注释行不参与替换）。
 const MIHOMO_TEMPLATE = `
 # ============================================================================
 # Plantilla base de suscripción de mihomo (integrada en el proyecto Warp.yaml)
@@ -1646,17 +1346,7 @@ rules:
 
 const withMask = (addr, mask) => (!addr ? "" : addr.includes("/") ? addr : addr + mask);
 
-/**
- * YAML 端点 `server` 标量：IPv4 / 域名原样输出；合法 IPv6 先规范化为 RFC 5952 文本
- * （小写、去前导零、最长零段压缩、去方括号），再按需加双引号：
- *   - 以冒号开头或结尾的 IPv6（如 `::`、`::1`、`2001:db8::`）会被 YAML 当作映射分隔符，必须加引号，
- *     否则整份订阅无法解析；
- *   - 规范形仍为「纯数字 + 单冒号」的 IPv6（如 `1:2:3:4:5:6:7:8`）会被 YAML 1.1 解析器
- *     （PyYAML 等）当成六十进制整数，也加引号（mihomo 的 yaml.v3 不误判，但引号更通用）。
- * 其余常规 IPv6 保持裸写，非 IPv6 输出保持原样。
- * @param {string} ip 端点地址
- * @returns {string} YAML 标量文本
- */
+/** Host para YAML: IPv6 normalizado a RFC 5952 y entre comillas si hace falta. */
 function yamlEndpointHost(ip) {
     const host = normalizeEndpointHost(ip);
     if (!host.includes(":")) return host;
@@ -1666,15 +1356,7 @@ function yamlEndpointHost(ip) {
     return host;
 }
 
-/**
- * 端口归一化：只接受 1..65535 的整数（字符串数字亦可），其余一律返回 0。
- *
- * 类型守卫：只处理 number 与 string，其余类型（null / undefined / 对象 / 数组 / 布尔等）直接返回 0。
- * 这样即使上游 JSON 的端口条目是不可字符串化的对象（如 `{"toString":null}`，`String()` 会抛 TypeError），
- * 也只按「无效端口」处理并回退缺省端口，不会让订阅生成失败（/sub 仍 200）。
- * @param {unknown} value 端口原值（number / string / 其它非法类型）
- * @returns {number} 合法端口，或 0 表示「无效」
- */
+/** Puerto válido 1..65535 o 0 si no lo es. Nunca lanza: un puerto malo no debe tumbar la suscripción. */
 function normalizePort(value) {
     if (typeof value !== "number" && typeof value !== "string") return 0;
     const text = String(value).trim();
@@ -1684,21 +1366,7 @@ function normalizePort(value) {
     return port;
 }
 
-/**
- * 解析端点参数，支持 "ip"、"ip:port"、"[ipv6]:port" 与 {ip, port}，并自动 trim。
- *
- * 回退规则（稳健性）：
- *   - 端口缺失 / 非法（非整数、越界、非数字）→ 用 defaultPort
- *   - ip 缺失 / 非法（空串、含空白）→ ip 用 fallback.ip（显式给过合法端口时保留该端口）
- *
- * 注意：本函数无法区分「端口是显式写的」还是「回退到 defaultPort 的」。
- * 需要判断 ips 条目是否自带端口时用 explicitPortOf（返回 0 表示没有合法显式端口）。
- *
- * @param {string|{ip?: string, port?: number|string}|null|undefined} endpoint 端点原值
- * @param {number} defaultPort 端点没写端口时使用的端口
- * @param {{ip: string, port: number}} fallback 端点为空/非法时的兜底端点
- * @returns {{ip: string, port: number}} 解析后的端点
- */
+/** Parsea un endpoint: "ip", "ip:puerto", "[ipv6]:puerto" o {ip, port}, con valores de reserva. */
 function parseEndpoint(endpoint, defaultPort, fallback) {
     let ip = "";
     let portRaw;
@@ -1708,7 +1376,6 @@ function parseEndpoint(endpoint, defaultPort, fallback) {
         if (text) {
             const bracketed = /^\[([^\]]+)\](?::([^:]*))?$/.exec(text);
             if (bracketed) {
-                // [ipv6]:port 形式
                 ip = bracketed[1].trim();
                 portRaw = bracketed[2];
             } else {
@@ -1717,11 +1384,9 @@ function parseEndpoint(endpoint, defaultPort, fallback) {
                 if (first === -1) {
                     ip = text;
                 } else if (first === last) {
-                    // 恰好一个冒号才是 ip:port；首个冒号在 0 位说明缺 ip（如 ":443"），交给兜底
                     ip = text.slice(0, first).trim();
                     portRaw = text.slice(first + 1).trim();
                 } else {
-                    // 多个冒号 → 裸 IPv6，不拆端口
                     ip = text;
                 }
             }
@@ -1736,23 +1401,7 @@ function parseEndpoint(endpoint, defaultPort, fallback) {
     return { ip, port };
 }
 
-/**
- * 取 endpoints 配置里单条 ips 条目**自带的显式端口**（归一化为 1..65535；没有 / 非法返回 0）。
- *
- * 与 parseEndpoint 的拆分规则严格一致，但**不套缺省端口**，因此能区分「条目显式带了端口」
- * 与「端口只是回退出来的」：
- *   - 字符串：trim 后为空 → 0；`[ipv6]:port` → 取冒号后的端口并 normalizePort；
- *     恰好一个冒号且不在首位（`first === last && first > 0`）才是 `ip:port`，同样 normalizePort；
- *     无冒号 / 多个冒号（裸 IPv6）/ 冒号在首位（缺 ip，如 ":443"）→ 0；
- *   - 对象 `{ip, port}`（与 parseEndpoint 的对象支持保持一致）→ `normalizePort(entry.port)`；
- *   - 其它类型 → 0。
- *
- * 端口部分非法（"host:abc"、"host:70000"、"host:"、空白等）一律返回 0，调用方按
- * 「没有显式端口」处理（仍与 ports 列表交叉展开）。
- *
- * @param {unknown} entry ips 条目原值（字符串 / 对象 / 其它）
- * @returns {number} 合法显式端口（1..65535），或 0 表示「没有合法显式端口」
- */
+/** Puerto explícito que trae una entrada de ips, o 0 si no trae uno válido. */
 function explicitPortOf(entry) {
     if (typeof entry === "string") {
         const text = entry.trim();
@@ -1768,13 +1417,7 @@ function explicitPortOf(entry) {
     return 0;
 }
 
-/**
- * 取某协议的缺省端点（端点参数为空或非法时的兜底）。
- * AmneziaWG 用 162.159.192.1:2408；MASQUE 用 dev.serverV4（缺则 162.159.198.2）:443。
- * @param {string} protocol 协议标签（PROTOCOL_*）
- * @param {object|null} masque 设备记录（其 serverV4 参与 MASQUE 兜底）
- * @returns {{ip: string, port: number}}
- */
+/** Endpoint por defecto de cada protocolo. */
 function defaultEndpoint(protocol, masque) {
     if (protocol === PROTOCOL_AWG) return { ip: AWG_DEFAULT_IP, port: AWG_DEFAULT_PORT };
     return {
@@ -1783,37 +1426,17 @@ function defaultEndpoint(protocol, masque) {
     };
 }
 
-/**
- * 是否为普通对象（排除 null 与数组）——校验端点配置块用。
- * @param {unknown} value 待判断的值
- * @returns {boolean}
- */
+/** ¿Es un objeto simple (ni null ni array)? */
 function isPlainObject(value) {
     return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
-/**
- * 归一化协议块里的可选 `ipv6s` 字段：非空数组才有效（复制一份），其余返回 null。
- * 端口不单独配置，统一复用该协议原有的 `ports` 字段。
- * @param {unknown} value 协议块里的 ipv6s 值
- * @returns {unknown[]|null} 合法 ipv6s 数组副本，非法时 null
- */
+/** Normaliza el campo opcional ipv6s de un bloque de endpoints. */
 function normalizeIpv6s(value) {
     return Array.isArray(value) && value.length > 0 ? value.slice() : null;
 }
 
-/**
- * 从上游 ips.json 的解析结果里挑出合法端点配置块（「一个有效块都没有」返回 null）。
- *
- * 合法条件（逐 key 判定）：key 形态合法（`IPS_JSON_KEY_RE`）、配置块是普通对象、
- * `ips` 是非空数组、`ports` 是非空数组。合法的块复制成 `{ips:[...], ports:[...]}`
- * 进入结果集；可选 `ipv6s` 字段为非空数组时一并保留（供 IPv6 来源的订阅追加补充节点，
- * 端口复用该块的 `ports`）。非法的块整体跳过（该 key 保留内置回退）；非法 `ipv6s`
- * 仅丢弃 ipv6s 字段，不影响 IPv4 配置。
- *
- * @param {unknown} data `await res.json()` 的解析结果
- * @returns {Record<string, {ips: unknown[], ports: unknown[], ipv6s?: unknown[]}>|null} 合法配置块集合，无有效块时 null
- */
+/** Se queda con los bloques válidos de un ips.json descargado; null si no hay ninguno. */
 function pickRemoteEndpoints(data) {
     if (!isPlainObject(data)) return null;
     const picked = /** @type {Record<string, {ips: unknown[], ports: unknown[], ipv6s?: unknown[]}>} */ ({});
@@ -1834,24 +1457,13 @@ function pickRemoteEndpoints(data) {
     return count ? picked : null;
 }
 
-/**
- * 实时拉取上游端点配置 `${rawBase(env)}/ips.json`（3 秒超时，仅 2xx 视为成功）。
- *
- * 任何失败（网络异常 / 超时 / 非 2xx / 响应不是 JSON / 结构非法）都返回 null，
- * 绝不抛错：调用方按「没有远程配置」回退内置 `CFG.endpoints`。
- *
- * 上游请求不设置固定的 User-Agent：只有调用方传来非空 `ua`（访问者请求的 User-Agent）时
- * 才原样透传该头，`ua` 为空串时不设置 `User-Agent`（不伪造、不落回固定 UA）。
- * @param {object} env Worker 环境（ADMIN_RAW_BASE 可选）
- * @param {string} [ua] 访问者请求的 User-Agent（原样透传；空串表示不设置上游 UA 头）
- * @returns {Promise<Record<string, {ips: unknown[], ports: unknown[]}>|null>} 合法远程配置块，或 null
- */
+/** Descarga ips.json (3 s, solo 2xx); cualquier fallo devuelve null. */
 async function fetchRemoteEndpoints(env, ua = "") {
     const headers = /** @type {Record<string, string>} */ ({});
     if (typeof ua === "string" && ua) headers["User-Agent"] = ua;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-        try { controller.abort(); } catch { /* 忽略 */ }
+        try { controller.abort(); } catch { /* ignorar */ }
     }, IPS_JSON_TIMEOUT_MS);
     try {
         const res = await fetch(`${rawBase(env)}/${IPS_JSON_FILE}`, {
@@ -1869,27 +1481,14 @@ async function fetchRemoteEndpoints(env, ua = "") {
     }
 }
 
-/**
- * 解析本次请求实际使用的端点配置：内置 `CFG.endpoints` 打底，上游 ips.json 的同名 key 覆盖。
- *
- * 浅合并语义：远程合法的 key 覆盖内置同名 key，远程缺失 / 非法的 key 保留内置回退。
- * 返回新对象（不修改全局 `CFG.endpoints`），避免并发请求互相污染。
- *
- * 向下兼容（老格式远程 ips.json 只有共享键 MASQUE、没有 MASQUE_H2 / MASQUE_H3）：
- * 此时保持老语义「MASQUE 同时控制 H2 与 H3」——移除内置的单独协议键，让 H2 / H3 都回落到
- * 远程 MASQUE；若远程已显式给出某协议的单独键，则该协议用远程单独键，不受影响。
- * @param {object} env Worker 环境
- * @param {string} [ua] 访问者请求的 User-Agent（原样透传给上游；空串则上游请求不设置 UA 头）
- * @returns {Promise<object>} 本次请求使用的端点配置（永不为 null）
- */
+/** Endpoints efectivos: los internos, sobrescritos por los de ips.json si son válidos. */
 async function resolveEndpoints(env, ua = "") {
     const base = isPlainObject(CFG.endpoints) ? CFG.endpoints : {};
     const remote = await fetchRemoteEndpoints(env, ua);
     const merged = { ...base, ...(remote || {}) };
     const hasOwn = (obj, key) => Object.prototype.hasOwnProperty.call(obj, key);
     if (remote && hasOwn(remote, MASQUE_ENDPOINT_KEY)) {
-        // 旧版 ips.json 只写了共享 MASQUE：不能被内置新增的 MASQUE_H2（或未来内置的 MASQUE_H3）抢占，
-        // 否则老用户自定义的 MASQUE 对 H2 会悄悄失效。
+        // Un ips.json viejo con solo MASQUE compartido no debe perder contra el MASQUE_H2 interno.
         for (const protocol of [PROTOCOL_H2, PROTOCOL_H3]) {
             if (!hasOwn(remote, protocol)) delete merged[protocol];
         }
@@ -1897,14 +1496,7 @@ async function resolveEndpoints(env, ua = "") {
     return merged;
 }
 
-/**
- * 取某协议的端点配置块（默认取 `CFG.endpoints` 里的 `{ips, ports}`）。
- * 查找顺序：先按协议名取（如 MASQUE_H2 / MASQUE_H3 单独覆盖自己的 IP 与端口），
- * 该协议没有单独配置块时，MASQUE 系列再回落到老的共享键 MASQUE（向下兼容）。
- * @param {string} protocol 协议标签（PROTOCOL_*）
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取的合并结果）
- * @returns {{ips?: unknown[], ports?: unknown[], ipv6s?: unknown[]}|null} 端点配置块，缺失时 null
- */
+/** Bloque de endpoints de un protocolo, con caída a la clave compartida MASQUE. */
 function endpointConfig(protocol, endpoints = CFG.endpoints) {
     const all = isPlainObject(endpoints) ? endpoints : {};
     const own = all[protocol];
@@ -1914,12 +1506,7 @@ function endpointConfig(protocol, endpoints = CFG.endpoints) {
     return isPlainObject(shared) ? shared : null;
 }
 
-/**
- * 解析严格 IPv4 点分十进制为 32 位无符号整数。
- * 仅接受 4 段十进制 0–255（不接受十六进制、简写或空段），否则返回 null。
- * @param {string} text 已 trim 的 IPv4 文本
- * @returns {number|null} 32 位无符号整数，非法返回 null
- */
+/** IPv4 estricta a entero de 32 bits; null si no es válida. */
 function parseIpv4(text) {
     if (typeof text !== "string") return null;
     const parts = text.split(".");
@@ -1934,26 +1521,16 @@ function parseIpv4(text) {
     return value >>> 0;
 }
 
-/**
- * 32 位无符号整数转 IPv4 点分十进制。
- * @param {number} value 32 位整数（高位溢出部分忽略）
- * @returns {string} 形如 "162.159.192.37" 的 IPv4 字符串
- */
+/** Entero de 32 bits a texto IPv4. */
 function formatIpv4(value) {
     const n = value >>> 0;
     return [n >>> 24, (n >>> 16) & 0xff, (n >>> 8) & 0xff, n & 0xff].join(".");
 }
 
-/**
- * 用 crypto.getRandomValues 在 [0, size) 上近似均匀取一个整数。
- * 采用拒绝采样消除取模偏差（避免 Math.random() * size 在 2^32 量级上的精度/分布问题）。
- * @param {number} size 取样空间大小，取值 1..2^32（含 2^32；非法/≤1 时按 1 处理）
- * @returns {number} [0, size) 内的随机整数
- */
+/** Entero uniforme en [0, size) con crypto y muestreo por rechazo. */
 function randomUint32Below(size) {
     const span = Math.floor(Number(size));
     if (!(span > 1)) return 0;
-    // 有效区间 [0, limit)：limit 是 span 的最大整数倍且 ≤ 2^32，仅此区间内取模才等概率
     const limit = Math.floor(UINT32_SPACE / span) * span;
     const buf = new Uint32Array(1);
     for (; ;) {
@@ -1963,18 +1540,7 @@ function randomUint32Below(size) {
     }
 }
 
-/**
- * 解析 IPv4 CIDR（a.b.c.d/p）并在网段内随机取一个主机地址。
- *
- * 规则：
- *   - 仅识别严格 IPv4 CIDR：4 段十进制 0–255 + 整数 prefix 0–32，允许首尾空白；
- *   - prefix ≤ 30：排除网络地址（主机位全 0）与广播地址（主机位全 1），在可用主机地址中均匀随机；
- *   - prefix 为 31 / 32：使用网段内全部地址（/31 两个地址，/32 即该地址本身）；
- *   - 任何非法输入返回 null（调用方回退该协议缺省 IP），不会把带 "/" 的原始串泄漏出去。
- *
- * @param {string} text CIDR 文本（可含首尾空白）
- * @returns {string|null} 随机选出的 IPv4 点分十进制，或 null 表示非法 CIDR
- */
+/** Una IP al azar dentro de un CIDR IPv4, evitando red y broadcast si se puede. */
 function randomIpFromCidr(text) {
     if (typeof text !== "string") return null;
     const match = /^([^/\s]+)\/(\d{1,2})$/.exec(text.trim());
@@ -1984,14 +1550,11 @@ function randomIpFromCidr(text) {
     const prefix = Number(match[2]);
     if (!Number.isInteger(prefix) || prefix < 0 || prefix > IPV4_PREFIX_MAX) return null;
 
-    // 主机位数 → 网段大小（1 .. 2^32，2^32 在 double 下精确表示）与主机位掩码
     const hostBits = IPV4_PREFIX_MAX - prefix;
     const size = Math.pow(2, hostBits);
     const hostMask = size - 1;
-    // 网络地址（主机位清零）。~hostMask 是 32 位按位取反，结果用 >>> 0 还原为无符号
     const network = ((base & ~hostMask) >>> 0);
 
-    // 可用主机地址区间：[usableStart, usableStart + usableCount)
     const usableStart = prefix <= 30 ? 1 : 0;
     const usableCount = prefix <= 30 ? size - 2 : size;
     if (usableCount <= 0) return null;
@@ -1999,18 +1562,12 @@ function randomIpFromCidr(text) {
     return formatIpv4((network + offset) >>> 0);
 }
 
-/**
- * 解析 IPv6 字面量为 128 位无符号整数（支持 `::` 压缩、大小写与末尾内嵌 IPv4）。
- * 仅用于端点配置与来源地址判定，严格拒绝空串、空白、`%zone` 与非法段。
- * @param {string} text IPv6 文本（可带方括号）
- * @returns {BigInt|null} 128 位整数，非法返回 null
- */
+/** IPv6 literal a BigInt de 128 bits; rechaza zonas % y textos inválidos. */
 function parseIpv6BigInt(text) {
     if (typeof text !== "string") return null;
     let s = text.trim().toLowerCase();
     if (s.startsWith("[") && s.endsWith("]")) s = s.slice(1, -1);
     if (!s || /\s/.test(s) || s.includes("%")) return null;
-    // 内嵌 IPv4 只能出现在整个地址的末尾（最后一个冒号之后），且不能带前导零
     if (s.includes(".")) {
         const lastColon = s.lastIndexOf(":");
         if (lastColon < 0) return null;
@@ -2059,11 +1616,7 @@ function parseIpv6BigInt(text) {
     return value;
 }
 
-/**
- * 把 128 位无符号整数格式化为 RFC 5952 风格的压缩 IPv6 文本（小写，最长连续 0 段压缩为 ::）。
- * @param {BigInt} value 128 位整数
- * @returns {string} IPv6 文本
- */
+/** BigInt a texto IPv6 comprimido estilo RFC 5952. */
 function formatIpv6(value) {
     let n = BigInt(value) & ((1n << 128n) - 1n);
     const groups = new Array(8);
@@ -2092,11 +1645,7 @@ function formatIpv6(value) {
     return `${left}::${right}`;
 }
 
-/**
- * 判断文本是否为合法 IPv6 字面量（可带方括号；不接受带端口写法与 IPv4）。
- * @param {string} text 待判断文本
- * @returns {boolean}
- */
+/** ¿Es un literal IPv6 válido? */
 function isIpv6Address(text) {
     if (typeof text !== "string") return false;
     const s = text.trim();
@@ -2104,25 +1653,13 @@ function isIpv6Address(text) {
     return parseIpv6BigInt(s) !== null;
 }
 
-/**
- * 端点地址归一化：合法 IPv6 字面量（可带方括号、大小写、未压缩、内嵌 IPv4）统一成
- * RFC 5952 规范文本（小写、去前导零、最长零段压缩为 `::`、去掉方括号）；
- * IPv4 / 域名 / 非法串原样返回。导出 YAML 与小火箭链接共用，避免方括号嵌套或非规范写法。
- * @param {string} ip 端点地址
- * @returns {string} 规范化后的端点地址
- */
+/** Normaliza un host de endpoint: IPv6 a su forma RFC 5952, lo demás tal cual. */
 function normalizeEndpointHost(ip) {
     const value = isIpv6Address(ip) ? parseIpv6BigInt(ip) : null;
     return value === null ? String(ip) : formatIpv6(value);
 }
 
-/**
- * 解析 IPv6 CIDR（如 `2606:4700:d0::/48`）并在网段内随机取一个地址。
- * 规则：prefix 0..128 合法；/128 返回原地址本身；prefix < 128 清零主机位后随机填充主机位，
- * 并避开全零主机位（网络地址）。非法输入返回 null（IPv6 补充端点会跳过该条目，不写入非法串）。
- * @param {string} text IPv6 CIDR 文本（可含首尾空白）
- * @returns {string|null} 随机 IPv6 地址，或 null
- */
+/** Una IPv6 al azar dentro de un CIDR IPv6. */
 function randomIpv6FromCidr(text) {
     if (typeof text !== "string") return null;
     const match = /^([^/\s]+)\/(\d{1,3})$/.exec(text.trim());
@@ -2142,40 +1679,11 @@ function randomIpv6FromCidr(text) {
     let rand = 0n;
     for (const b of bytes) rand = (rand << 8n) | BigInt(b);
     rand &= hostMask;
-    if (rand === 0n) rand = 1n; // 避开网络地址；hostBits >= 1 时 1 一定在主机位范围内
+    if (rand === 0n) rand = 1n;
     return formatIpv6(network | rand);
 }
 
-/**
- * 把某协议的端点配置展开成节点端点列表（默认 **IP 外层、端口内层** 的笛卡尔积）。
- *
- * 两种 ips 条目形态：
- *   - **自带合法端口**（"engage.cloudflareclient.com:4500"、"211.47.66.131:50044"、
- *     "[2001:db8::1]:4500"、{ip, port} 等，端口由 explicitPortOf 判定）→ **只生成 1 个节点**，
- *     端口就用该条目预设的端口，**不再与 ports 列表交叉展开**；
- *   - **不带端口 / 端口非法**（普通 IP、域名、裸 IPv6、IPv4 CIDR、"host:abc"、"host:70000"、"host:"）→
- *     与下方 ports 列表交叉展开（端口一律以 ports 为准，端口部分由 parseEndpoint 丢弃）。
- *
- * ips 条目支持：普通 IP / 域名 / IPv6 字面量（原样保留），以及严格 IPv4 CIDR
- * （如 "162.159.192.0/24"：每次生成订阅时在网段内随机取一个主机地址，prefix ≤ 30 排除
- * 网络地址与广播地址，/31、/32 不过滤；每个 CIDR 条目仍只产生 1 个 IP）。
- * CIDR 条目也可以带显式端口（如 "162.159.192.0/24:4500"）：随机得到的 IP + 固定 4500 单节点
- * （parseEndpoint 会先把 `:4500` 拆掉，不会把端口混进 CIDR 解析）。
- *
- * 稳健性：配置缺失 / ips 为空 → 回退该协议缺省 IP；ports 为空 → 回退该协议缺省端口；
- * 非法 CIDR → 回退该协议缺省 IP（不把带 "/" 的原始串写进节点）；
- * 每个组合都过一遍 parseEndpoint，非法 ip / 端口按协议缺省值回退。
- * 因此无论配置怎么缺，都会至少返回 1 个端点（该协议的缺省单端点）。
- *
- * 条目顺序即输出顺序（生成proxies / 生成Shadowrocket链接按返回数组顺序编号，两条路径节点数一致）。
- * 节点数统计见 统计节点数：两者共用 explicitPortOf / endpointNodeCount 判定，不会漂移。
- *
- * @param {string} protocol 协议标签（PROTOCOL_*）
- * @param {object|null} masque 设备记录（其 serverV4 参与 MASQUE 缺省 IP）
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
- * @param {boolean} [includeIpv6] 来源为 IPv6 请求时追加该协议 `ipv6s` 的补充端点（端口复用 `ports`；默认 false）
- * @returns {Array<{ip: string, port: number}>} 展开后的端点列表，长度 ≥ 1
- */
+/** Expande los endpoints de un protocolo: IP por fuera, puerto por dentro. */
 function expandEndpoints(protocol, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
     const fallback = defaultEndpoint(protocol, masque);
     const config = endpointConfig(protocol, endpoints);
@@ -2185,32 +1693,19 @@ function expandEndpoints(protocol, masque, endpoints = CFG.endpoints, includeIpv
     if (!includeIpv6) return list;
     const ipv6s = config ? normalizeIpv6s(config.ipv6s) : null;
     if (!ipv6s) return list;
-    // ipv6s 不单独配端口，统一复用该协议原有 ports
     return list.concat(expandEndpointEntries(ipv6s, rawPorts, fallback, { ipv6: true }));
 }
 
-/**
- * 展开一组 ips / ports（IPv4 与 IPv6 共用）。
- * IPv4：非法 CIDR 回退 fallback.ip（保持旧行为）；
- * IPv6：CIDR 走 randomIpv6FromCidr，非法 / 非 IPv6 条目直接跳过（不写入 IPv4 兜底，避免重复节点）。
- * @param {unknown[]} rawIps ips 条目数组
- * @param {unknown[]} rawPorts ports 数组
- * @param {{ip: string, port: number}} fallback 缺省端点
- * @param {{ipv6?: boolean}} [options] ipv6 标记
- * @returns {Array<{ip: string, port: number}>} 端点列表
- */
+/** Expande una lista ips/ports (IPv4 e IPv6). CIDR inválido: reserva en IPv4, se salta en IPv6. */
 function expandEndpointEntries(rawIps, rawPorts, fallback, { ipv6 = false } = {}) {
     const ips = rawIps.length ? rawIps : [fallback.ip];
     const ports = rawPorts.length ? rawPorts : [fallback.port];
     const list = [];
     for (const ip of ips) {
-        // 条目自带合法端口 → 只出 1 个该端口节点（忽略 ports 列表）；否则与全部 ports 交叉
         const presetPort = explicitPortOf(ip);
-        // ip 部分也过一遍 parseEndpoint：带端口写法会先拆掉端口（如 CIDR:port / 域名:port）
         const ipOnly = parseEndpoint(ip, fallback.port, fallback).ip;
         let resolvedIp;
         if (ipOnly.includes("/")) {
-            // IPv4 / IPv6 CIDR 各自随机取一个主机地址；IPv4 非法 CIDR 回退缺省 IP，IPv6 非法条目跳过
             resolvedIp = ipv6 ? randomIpv6FromCidr(ipOnly) : randomIpFromCidr(ipOnly);
             if (!resolvedIp) {
                 if (ipv6) continue;
@@ -2220,8 +1715,6 @@ function expandEndpointEntries(rawIps, rawPorts, fallback, { ipv6 = false } = {}
             resolvedIp = ipOnly;
             if (ipv6 && !isIpv6Address(resolvedIp)) continue;
         }
-        // 合法 IPv6 统一规范为 RFC 5952 文本（字符串条目已去方括号，对象条目可能带方括号，这里一并处理）；
-        // IPv4 与域名原样返回，非 IPv6 输出不受影响
         resolvedIp = normalizeEndpointHost(resolvedIp);
         if (presetPort > 0) {
             list.push(parseEndpoint({ ip: resolvedIp, port: presetPort }, fallback.port, fallback));
@@ -2234,39 +1727,19 @@ function expandEndpointEntries(rawIps, rawPorts, fallback, { ipv6 = false } = {}
     return list;
 }
 
-/**
- * 单条 ips 条目在该协议下会生成多少个节点（expandEndpoints 与 统计节点数 共用的唯一判定）。
- * 自带合法显式端口 → 1（不与 ports 交叉）；否则 → ports 数量（调用方保证 ≥ 1）。
- * @param {unknown} entry ips 条目原值
- * @param {number} portCount 该协议生效的端口个数（ports 为空时调用方按 1 传入）
- * @returns {number} 该条目贡献的节点数
- */
+/** Cuántos nodos genera una entrada de ips (misma regla que la expansión). */
 function endpointNodeCount(entry, portCount) {
     return explicitPortOf(entry) > 0 ? 1 : portCount;
 }
 
-/**
- * 统计某份端点配置下各协议的节点数，产出公开统计接口（/stats）的 JSON 数据。
- *
- * 计数规则与 expandEndpoints 的展开规则完全一致（同一份 endpointConfig 解析结果 + 同一个
- * endpointNodeCount 判定）：配置块缺失 / ips 为空 → 按 1 个（无显式端口的）IP 计；
- * ports 为空 → 按 1 个端口计；逐 ips 条目求和：自带合法显式端口的条目计 1，其余计 ports 数量。
- * 字段名直接用协议原名（PROTOCOL_ORDER：AmneziaWG / MASQUE_H2 / MASQUE_H3），键顺序与协议顺序一致，
- * 末尾 `total` 为各协议节点数之和。默认内置配置返回形如
- * `{ ok: true, AmneziaWG: 60, MASQUE_H2: 14, MASQUE_H3: 28, total: 102 }`。
- *
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
- * @returns {object} 统计对象（`ok` + 各协议节点数 + `total`）
- */
-function 统计节点数(endpoints = CFG.endpoints) {
+/** Cuenta nodos por protocolo para el endpoint público /stats. */
+function countNodes(endpoints = CFG.endpoints) {
     const counts = {};
     let total = 0;
     for (const protocol of PROTOCOL_ORDER) {
         const config = endpointConfig(protocol, endpoints);
         const rawIps = config && Array.isArray(config.ips) ? config.ips : [];
         const rawPorts = config && Array.isArray(config.ports) ? config.ports : [];
-        // 与 expandEndpoints 的取值一致：ips 为空视为 1 个缺省 IP 条目（无显式端口，此处用 null 占位），
-        // ports 为空视为 1 个缺省端口
         const entries = rawIps.length ? rawIps : [null];
         const portCount = rawPorts.length ? rawPorts.length : 1;
         let count = 0;
@@ -2277,13 +1750,7 @@ function 统计节点数(endpoints = CFG.endpoints) {
     return { ok: true, ...counts, total };
 }
 
-/**
- * 分配唯一节点名：与已用名冲突时追加 -2 / -3 …（Clash/mihomo 不允许重名节点，
- * 重名会导致整份配置加载失败）。
- * @param {Set<string>} used 已用名集合（原地更新）
- * @param {string} base 基础名
- * @returns {string} 唯一节点名
- */
+/** Nombre de nodo único: si choca, añade -2, -3... (mihomo no acepta repetidos). */
 function uniqueNodeName(used, base) {
     if (!used.has(base)) {
         used.add(base);
@@ -2299,10 +1766,7 @@ function uniqueNodeName(used, base) {
     throw new Error(`Hay demasiados conflictos de nombres de nodo; no se pudo asignar un nombre único para ${base}`);
 }
 
-// AmneziaWG I1 伪造 DNS A 应答的域名池。
-// 约束：① 域名本身托管在 Cloudflare（A 记录天然是 CF anycast IP，与 WARP 端点同属 CF 网络，
-// 避免「应答指向非 CF IP、流量却发往 CF 端点」的语义矛盾）；② 选国内可正常访问、未被墙的站点，
-// 不使用 google / medium / quora / patreon 等敏感域名；③ IP 取近期真实解析结果。
+// Dominios para la respuesta DNS falsa del I1 de AmneziaWG (alojados en Cloudflare).
 const AWG_I1_PROFILES = [
     { host: "www.cloudflare.com", ips: ["104.16.123.96", "104.16.124.96"] },
     { host: "www.ifanr.com", ips: ["172.66.132.166", "172.66.140.72"] },
@@ -2316,29 +1780,9 @@ const AWG_I1_PROFILES = [
     { host: "www.gitlab.com", ips: ["172.65.251.78"] },
     { host: "www.shein.com", ips: ["104.18.0.237", "104.18.1.237"] },
 ];
-// 真实 DNS 应答常见 TTL 档位，避免固定 4186 这种显眼值
 const AWG_I1_TTL = [60, 120, 300, 600, 900, 1800, 3600];
 
-/**
- * 生成一个 AmneziaWG 混淆参数的结构化取值（不依赖任何输出格式）。
- *
- * 取值约束（与 WARP / 标准 WG 兼容性相关，勿随意改动）：
- *   - s1/s2 固定 0、h1..h4 固定 1..4：保持标准 WireGuard 握手类型字，改了 WARP 服务端不认；
- *   - jc=4..6、jmin=10..50、jmax=jmin+20..100：落在已验证可用区间内，仅做客户端侧
- *     握手前垃圾噪声，WARP 服务端丢弃，不参与握手解析；
- *   - i1：DNS A 应答伪装包（qc=0x8180，RD/RA 置位），从域名池 + TTL 档位中选，
- *     2 字节 DNS 事务 ID 仍由客户端 `<r 2>` 运行时随机。
- *
- * 全部取值由 `${dev.privateKey}|${endpoint.ip}|${endpoint.port}` 的 md5 派生：
- * 同一节点每次拉订阅结果稳定（可复算、不抖动），不同节点/不同用户各不相同，
- * 不会出现全网共用一套固定混淆指纹的问题。
- *
- * @param {object} dev AmneziaWG 设备记录（需含 privateKey）
- * @param {{ip: string, port: number}} endpoint 已解析端点
- * @returns {{jc: number, jmin: number, jmax: number,
- *            s1: number, s2: number, h1: number, h2: number, h3: number, h4: number,
- *            i1: string}} 混淆参数字段（YAML 与 Shadowrocket 共用）
- */
+/** Parámetros de ofuscación AmneziaWG derivados de clave + endpoint; no tocar los rangos a la ligera. */
 function awgObfsFields(dev, endpoint) {
     const seed = md5(`${dev.privateKey}|${endpoint.ip}|${endpoint.port}|awg-obfs`);
     const pick = (start, span) => parseInt(seed.slice(start, start + 4), 16) % span;
@@ -2351,21 +1795,17 @@ function awgObfsFields(dev, endpoint) {
     const ip = profile.ips[pick(16, profile.ips.length)].split(".").map(Number);
     const ttl = AWG_I1_TTL[pick(20, AWG_I1_TTL.length)];
 
-    // 构造 DNS 应答报文（不含开头的 2 字节事务 ID，由 <r 2> 运行时生成）：
-    //   12 字节头（2 字节 ID 运行时补）→ QNAME → QTYPE/QCLASS → 应答（c00c 指针 → QNAME）
     const pkt = [0x81, 0x80, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00];
     for (const label of profile.host.split(".")) {
         pkt.push(label.length);
         for (let i = 0; i < label.length; i++) pkt.push(label.charCodeAt(i));
     }
-    pkt.push(0x00, 0x00, 0x01, 0x00, 0x01);                      // QNAME 结束 + QTYPE=A/QCLASS=IN
-    pkt.push(0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01);                // 应答名指针 + TYPE=A/CLASS=IN
+    pkt.push(0x00, 0x00, 0x01, 0x00, 0x01);
+    pkt.push(0xc0, 0x0c, 0x00, 0x01, 0x00, 0x01);
     pkt.push((ttl >>> 24) & 255, (ttl >>> 16) & 255, (ttl >>> 8) & 255, ttl & 255, 0x00, 0x04);
     pkt.push(ip[0], ip[1], ip[2], ip[3]);
     const hex = pkt.map((b) => (b & 255).toString(16).padStart(2, "0")).join("");
 
-    // 结构化结果：YAML（awgObfsOption）与 Shadowrocket（wg:// 的 obfsParam JSON）共用同一套派生，
-    // 避免两处各自取值后发生漂移。
     return {
         jc,
         jmin,
@@ -2380,38 +1820,21 @@ function awgObfsFields(dev, endpoint) {
     };
 }
 
-/**
- * 生成 amnezia-wg-option 的内联文本（mihomo YAML 用）。
- * 取值来源见 awgObfsFields；本函数的输出必须保持逐字节稳定。
- * @param {object} dev AmneziaWG 设备记录（需含 privateKey）
- * @param {{ip: string, port: number}} endpoint 已解析端点
- * @returns {string} 可直接嵌入 YAML 的 `{jc: ..., i1: "..."}` 单行文本
- */
+/** Texto amnezia-wg-option para YAML; debe salir byte a byte estable. */
 function awgObfsOption(dev, endpoint) {
     const f = awgObfsFields(dev, endpoint);
     return `{jc: ${f.jc}, jmin: ${f.jmin}, jmax: ${f.jmax}, s1: ${f.s1}, s2: ${f.s2}, `
         + `h1: ${f.h1}, h2: ${f.h2}, h3: ${f.h3}, h4: ${f.h4}, i1: "${f.i1}"}`;
 }
 
-/**
- * 生成一个 AmneziaWG（wireguard + amnezia-wg-option）节点。
- *
- * peer 下输出 `reserved: [b0, b1, b2]`（取自设备记录，见 wgReserved；旧记录兜底 0, 0, 0）。
- *
- * @param {object} dev AmneziaWG 设备记录（KV warp:wg:v1，含 privateKey）
- * @param {string|{ip?: string, port?: number|string}|null} [endpoint]
- *        连接端点：字符串 "ip" 或 "ip:port"，或对象 {ip, port}。
- *        省略/为空时回退 162.159.192.1；端口缺失/非法时回退 2408。
- * @param {string} [name] 节点名；省略时用纯协议标签 AmneziaWG
- * @returns {string} YAML 列表项文本（首字符为 "\n"）
- */
+/** Un nodo AmneziaWG (wireguard + amnezia-wg-option) en YAML. */
 function GetAmneziaWG(dev, endpoint, name = PROTOCOL_AWG) {
     assertWgPrivateKey(dev.privateKey);
     const fallback = defaultEndpoint(PROTOCOL_AWG, undefined);
     const target = parseEndpoint(endpoint, fallback.port, fallback);
     const v6 = CFG.enableIpv6 && dev.addressV6 ? `\n    ipv6: ${withMask(dev.addressV6, "/128")}` : "";
     const allowed = v6 ? "['0.0.0.0/0', '::/0']" : "['0.0.0.0/0']";
-    // reserved 是每个设备各自的 3 字节（来自注册响应 client_id），旧记录兜底 0, 0, 0
+    // reserved propio de cada dispositivo; registros viejos: [0,0,0]
     const reserved = wgReserved(dev).join(", ");
     return `
   - name: ${JSON.stringify(String(name))}
@@ -2433,26 +1856,13 @@ function GetAmneziaWG(dev, endpoint, name = PROTOCOL_AWG) {
 `;
 }
 
-/**
- * 生成一个 MASQUE 节点（network 决定 quic → H3 / h2 → H2）。
- *
- * @param {object} dev MASQUE 设备记录（KV warp:masque:v1，含 publicKey）
- * @param {string|{ip?: string, port?: number|string}|null|undefined} endpoint
- *        连接端点："ip" / "ip:port" / {ip, port}；省略时用 dev.serverV4 || 162.159.198.2，
- *        端口缺失/非法时回退 CFG.masquePort || 443（不再取 dev.ports[0]）。
- * ip / ipv6 输出裸地址（不带掩码，缺省回退 172.16.0.2），与 GetAmneziaWG 的裸 IP 写法一致。
- *
- * @param {string} name 节点名
- * @param {"quic"|"h2"} network 传输网络
- * @returns {string} YAML 列表项文本（首字符为 "\n"）
- */
+/** Un nodo MASQUE en YAML (network: quic = H3, h2 = H2). */
 function masqueNode(dev, endpoint, name, network) {
     if (!dev || !dev.publicKey) throw new Error("Al dispositivo MASQUE le falta la clave pública del borde; no se puede aplicar el pinning");
     const protocol = network === "h2" ? PROTOCOL_H2 : PROTOCOL_H3;
     const fallback = defaultEndpoint(protocol, dev);
     const target = parseEndpoint(endpoint, fallback.port, fallback);
-    // ip / ipv6 去掉掩码输出裸地址：mihomo 对无 "/" 的 ip / ipv6 会自动补 /32 / /128，
-    // 最终前缀解析不变，同时兼容按裸 IP 校验 ip 字段的客户端（如 iOS Karing，issue #32）
+    // IP sin máscara: mihomo completa /32 o /128 solo
     const ip = String(dev.addressV4 || "").split("/")[0].trim() || "172.16.0.2";
     const ipv6 = CFG.enableIpv6 && dev.addressV6 ? String(dev.addressV6).split("/")[0].trim() : "";
     const v6 = ipv6 ? `\n    ipv6: ${ipv6}` : "";
@@ -2462,7 +1872,7 @@ function masqueNode(dev, endpoint, name, network) {
     server: ${yamlEndpointHost(target.ip)}
     port: ${target.port}${network === "h2" ? "\n    network: h2" : ""}
     uri: ${EDGE_URI}
-    sni: ${随机SNI域名()}
+    sni: ${randomSniDomain()}
     private-key: "${dev.privateKey}"
     public-key: "${dev.publicKey}"${v6}
     ip: ${ip}
@@ -2477,68 +1887,31 @@ function masqueNode(dev, endpoint, name, network) {
 `;
 }
 
-/**
- * 生成一个 MASQUE over HTTP/3（QUIC）节点。
- * @param {object} dev MASQUE 设备记录
- * @param {string|{ip?: string, port?: number|string}|null} [endpoint] 连接端点，缺省端口 443
- * @param {string} [name] 节点名，省略时用 MASQUE_H3
- * @returns {string} YAML 列表项文本
- */
+/** Nodo MASQUE sobre HTTP/3 (QUIC). */
 function GetMASQUEH3(dev, endpoint, name = PROTOCOL_H3) {
     return masqueNode(dev, endpoint, name, "quic");
 }
 
-/**
- * 生成一个 MASQUE over HTTP/2（TCP）节点。
- * @param {object} dev MASQUE 设备记录
- * @param {string|{ip?: string, port?: number|string}|null} [endpoint] 连接端点，缺省端口 443
- * @param {string} [name] 节点名，省略时用 MASQUE_H2
- * @returns {string} YAML 列表项文本
- */
+/** Nodo MASQUE sobre HTTP/2 (TCP). */
 function GetMASQUEH2(dev, endpoint, name = PROTOCOL_H2) {
     return masqueNode(dev, endpoint, name, "h2");
 }
 
-/**
- * 按协议分派到对应的节点生成函数。
- * @param {string} protocol 协议标签（PROTOCOL_*）
- * @param {object} wg AmneziaWG 设备记录
- * @param {object} masque MASQUE 设备记录
- * @param {{ip: string, port: number}} endpoint 已解析的端点
- * @param {string} name 节点名
- * @returns {string} YAML 列表项文本
- */
+/** Genera el nodo según el protocolo. */
 function renderProxy(protocol, wg, masque, endpoint, name) {
     if (protocol === PROTOCOL_AWG) return GetAmneziaWG(wg, endpoint, name);
     if (protocol === PROTOCOL_H2) return GetMASQUEH2(masque, endpoint, name);
     return GetMASQUEH3(masque, endpoint, name);
 }
 
-/**
- * 生成全部节点（按端点配置展开：默认 IP 外层、端口内层；自带合法端口的 ips 条目只出 1 个节点）与平铺的节点名列表。
- *
- * 端点配置默认取内置 CFG.endpoints，也可由调用方传入在线解析的 endpoints 参数
- * （内置 + 远程 ips.json 合并结果）。
- * 节点总数与分协议数量取决于本次生效的端点配置，不在注释里硬编码。
- * 命名约定：`协议-序号`（序号按协议各自从 1 递增，节点名不含端点，端点见各节点 server/port），
- * 例：AmneziaWG-1 / MASQUE_H2-1 / MASQUE_H3-1。
- * 节点块顺序与节点名顺序一致：AmneziaWG → MASQUE_H2 → MASQUE_H3。
- * 全部节点名经 Set 去重（冲突时追加 -2 / -3 …），保证不出现重名节点。
- *
- * @param {object} wg AmneziaWG 设备记录（KV warp:wg:v1）
- * @param {object} masque MASQUE 设备记录（KV warp:masque:v1）
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
- * @param {boolean} [includeIpv6] 是否为 IPv6 来源请求（为 true 时在各协议 IPv4 节点后追加 ipv6s 补充节点）
- * @returns {{proxies: string, nodeNames: string[]}}
- *          proxies 首字符为 "\n"；nodeNames 顺序与 proxies 中的节点顺序一致。
- */
-function 生成proxies(wg, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
+/** Todos los nodos WARP y la lista plana de nombres, en orden de protocolo. */
+function buildProxies(wg, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
     const used = new Set();
     const nodeNames = [];
     const blocks = [];
 
     for (const protocol of PROTOCOL_ORDER) {
-        // 每协议独立展开（序号各自从 1 起）；IPv6 来源时同协议 IPv4 在前、IPv6 补充节点在后，序号连续
+        // cada protocolo numera desde 1; IPv6 extra va después del IPv4 del mismo protocolo
         expandEndpoints(protocol, masque, endpoints, includeIpv6).forEach((endpoint, index) => {
             const baseName = `${protocol}-${index + 1}`;
             const name = uniqueNodeName(used, baseName);
@@ -2549,23 +1922,13 @@ function 生成proxies(wg, masque, endpoints = CFG.endpoints, includeIpv6 = fals
     return { proxies: blocks.join(""), nodeNames };
 }
 
-/**
- * 把节点名列表渲染成流式列表里的带引号节点名（`"A", "B"`）。
- * JSON.stringify 天然带双引号并转义特殊字符；节点名含连字符与下划线，统一带引号更安全。
- * @param {string[]} nodeNames 节点名列表
- * @returns {string} 逗号分隔的带引号节点名；非数组按空列表处理
- */
+/** Nombres de nodo entre comillas para listas YAML en línea. */
 function renderNodeNames(nodeNames) {
     const names = Array.isArray(nodeNames) ? nodeNames : [];
     return names.map((n) => JSON.stringify(String(n))).join(", ");
 }
 
-/**
- * 从落地节点名开头的国旗 emoji（两个区域指示符字母，如 🇯🇵）反解出国家代码（"JP"）。
- * 区域指示符 U+1F1E6..U+1F1FF 依次对应 A..Z；不是两位区域指示符开头（如白旗 🏳️ / 旧命名）返回空串。
- * @param {string} name 节点名
- * @returns {string} 两位大写国家代码或空串
- */
+/** Código de país desde la bandera emoji inicial de un nombre de nodo. */
 function vpnGateCountryCodeFromFlag(name) {
     const chars = Array.from(String(name === null || name === undefined ? "" : name));
     if (chars.length < 2) return "";
@@ -2574,34 +1937,20 @@ function vpnGateCountryCodeFromFlag(name) {
     if (a < 0x1F1E6 || a > 0x1F1FF || b < 0x1F1E6 || b > 0x1F1FF) return "";
     return String.fromCharCode(65 + (a - 0x1F1E6), 65 + (b - 0x1F1E6));
 }
-/** 落地节点类别在「🏠 Selección de salida」成员列表里的排序优先级：住宅在前（0），机房在后（1）。 */
+// Orden en «Selección de salida»: residencial antes que centro de datos.
 const VPNGATE_SORT_RANK_HOME = 0;
 const VPNGATE_SORT_RANK_IDC = 1;
 
-/**
- * 把成员名归一化成字符串（null / undefined 视为空串，与原渲染行为的「跳过空名」一致）。
- * @param {*} name 任意成员值
- * @returns {string} 归一化后的字符串（可能为空串）
- */
+/** Nombre como texto; null/undefined cuentan como vacío. */
 function normalizeVpnGateName(name) {
     return name === null || name === undefined ? "" : String(name);
 }
 
-/**
- * 取落地节点名的排序键：国家代码 / 类别优先级 / 序号数值。
- *
- * 节点命名为「<国旗 emoji> <中文国家名>-<住宅|机房>-<序号>」（国旗与国名之间有一个空格，如 `🇯🇵 日本-住宅-1`）：
- *   - 国家代码从开头的国旗 emoji 反解（区域指示符 → 字母），因此仍能按 ISO 代码 ASCII 升序排列；
- *   - 类别与序号取名字末尾的 `-(住宅|机房)-<序号>`（国家名里允许出现连字符，不影响后缀匹配）；
- *   - 白旗 🏳️（上游国家代码缺失 / 非 ISO 码时的兜底）没有国家代码，按 `ZZZ` 排在所有真实国家之后；
- *   - 不符合 `VPNGATE_NAME_RE` 的名字（旧命名、无空格展示名 `🇯🇵日本-住宅-1`、缺国名如 `🇯🇵 -住宅-1`、含换行等）返回 null（排在最后，调用方按「非法名排在所有合法名之后」处理）。
- * @param {string} name 归一化后的节点名
- * @returns {{cc: string, rank: number, index: number}|null} 排序键；非法名返回 null
- */
+/** Clave de orden de un nodo de salida: país, categoría y número. Acepta etiquetas nuevas en español y las viejas en chino. */
 function vpnGateSortKey(name) {
     const text = normalizeVpnGateName(name);
     if (!VPNGATE_NAME_RE.test(text)) return null;
-    const suffix = /-(住宅|机房)-([1-9]\d*)$/.exec(text);
+    const suffix = /-(residencial|centro de datos)-([1-9]\d*)$/.exec(text);
     if (suffix === null) return null;
     let cc = vpnGateCountryCodeFromFlag(text);
     if (!cc) {
@@ -2615,51 +1964,25 @@ function vpnGateSortKey(name) {
     };
 }
 
-/**
- * 「🏠 Selección de salida」成员列表的排序比较器（内部函数，不导出；纯函数、确定性、严格全序，绝不返回 NaN）。
- *
- * 排序键优先级：
- *   1. 国家代码（由国旗 emoji 反解出的 ISO 代码）按 ASCII 升序（`AU` < `JP` < `KR` → 同国节点连成一段）；
- *   2. 同一国家内 `住宅` 排在 `机房` 前（VPNGATE_LABEL_HOME 优先于 VPNGATE_LABEL_IDC）；
- *   3. 同一国家 + 类别内序号按数值升序（`🇯🇵 日本-住宅-2` 在 `🇯🇵 日本-住宅-10` 前，不做字典序比较）；
- * 不符合新命名格式的名字（旧命名 / 防御性分支，正常流程不会出现）排在所有合法名之后，按字符串码升序；
- * 白旗节点（无国家代码）同样排在真实国家之后；键完全相同时返回 0，由 sort 的稳定性保持原有相对顺序。
- * @param {*} a 成员名
- * @param {*} b 成员名
- * @returns {number} 负数 / 0 / 正数（-1 / 0 / 1）
- */
+/** Comparador de nombres de salida: país, residencial antes que centro de datos, número ascendente. */
 function compareVpnGateNames(a, b) {
     const sa = normalizeVpnGateName(a);
     const sb = normalizeVpnGateName(b);
     const ka = vpnGateSortKey(sa);
     const kb = vpnGateSortKey(sb);
-    // 非法名一律排后；两个都非法时按字符串码升序，保证全序
     if (ka === null || kb === null) {
         if (ka === null && kb === null) return sa < sb ? -1 : sa > sb ? 1 : 0;
         return ka === null ? 1 : -1;
     }
     if (ka.cc !== kb.cc) return ka.cc < kb.cc ? -1 : 1;
     if (ka.rank !== kb.rank) return ka.rank < kb.rank ? -1 : 1;
-    // 用比较而非相减：序号极大时 Number 会溢出成 Infinity，相减会得到 NaN（比较不会）
     if (ka.index !== kb.index) return ka.index < kb.index ? -1 : 1;
     return sa < sb ? -1 : sa > sb ? 1 : 0;
 }
 
-/**
- * 把「🏠 Selección de salida」分组的成员列表渲染成流式列表（`["🚀 Selección de nodo"]` 或
- * `["🚀 Selección de nodo", "我的落地-1", "🇦🇺 澳大利亚-住宅-1", "🇯🇵 日本-住宅-1", ...]`）。
- * 首项固定为「🚀 Selección de nodo」= 不套落地（沿用 🚀 Selección de nodo 的结果，行为等价于「不套落地」）；
- * 其后依次是链式落地节点名（保持传入顺序 = KV 数组顺序，默认添加顺序、可在面板拖拽调整，不排序）与 VPN Gate 落地节点名
- * （先排序再添加：国家代码升序 → 住宅优先于机房 → 序号数值升序，见 compareVpnGateNames），
- * 避免多国节点交错、序号跳跃；空名（null / undefined / ""）照旧跳过；重复名只保留第一个；
- * 不修改传入数组。所有项（含首项）统一 JSON.stringify：组名含 emoji 与空格，带双引号才能被 YAML 正确解析。
- * @param {string[]} vpnGateNames VPN Gate 落地节点名列表（按 proxies 里的定义顺序传入，此处排序只影响本分组）
- * @param {string[]} [chainNames] 链式落地节点名列表（按当前节点顺序传入，保持原顺序）
- * @returns {string} 带方括号的流式列表文本；非数组/空数组时返回 `["🚀 Selección de nodo"]`
- */
+/** Miembros de «Selección de salida» ya ordenados, sin repetir y sin modificar el array original. */
 function renderLandingProxies(vpnGateNames, chainNames = []) {
     const names = Array.isArray(vpnGateNames) ? vpnGateNames : [];
-    // 复制（map 产生新数组）后再 filter + sort：绝不原地修改调用方传入的数组
     const sorted = names
         .map(normalizeVpnGateName)
         .filter((text) => text !== "")
@@ -2681,48 +2004,14 @@ function renderLandingProxies(vpnGateNames, chainNames = []) {
     return `[${items.join(", ")}]`;
 }
 
-/**
- * 把占位行对应的节点块归一化成可直接插入 lines 的文本：
- * 去掉尾部空白与最前面的换行（每块节点文本自带前导 "\n"；插入前会额外补 1 个空行）。
- * @param {unknown} block 节点块文本
- * @returns {string} 归一化后的块文本；空值返回空串
- */
+/** Normaliza un bloque de nodos para insertarlo en la plantilla. */
 function normalizeProxyBlock(block) {
     return (block === null || block === undefined ? "" : String(block))
         .trimEnd()
         .replace(/^\n/, "");
 }
 
-/**
- * 按 MIHOMO_TEMPLATE 头部注释的占位符约定，把模板 + 节点数据渲染成最终订阅。
- * 按行处理并跳过注释行：模板头注释里写着占位符名本身，全局 replaceAll 会污染注释。
- *
- * 五个占位符（缺省参数保证旧调用方行为不变）：
- *   - __PROXIES__          独占行，整体替换为 proxies 块；
- *   - __CHAIN_PROXIES__    独占行，有链式落地节点则替换为节点块（其前补 1 个空行，与 WARP 节点块
- *                          的分块风格一致），无则整行删除（不留空行）；
- *   - __VPNGATE_PROXIES__  独占行，有落地节点则替换为节点块（其前补 1 个空行，与 WARP 节点块
- *                          的分块风格一致），无则整行删除（不留空行）；
- *   - __NODE_NAMES__       行内替换为全部 WARP 节点名（🚀 Selección de nodo / ⚡ Selección automática 两组各一次）；
- *   - __LANDING_PROXIES__  行内替换为 ["🚀 Selección de nodo"] 或 ["🚀 Selección de nodo", 链式节点..., "🇦🇺 澳大利亚-住宅-1", ...]；
- *                          首项固定「🚀 Selección de nodo」，其后是链式节点（保持传入顺序）与 VPN Gate 节点
- *                          （先按国家代码升序 → 住宅优先于机房 → 序号数值升序排序，见 compareVpnGateNames）。
- *
- * @param {string} template MIHOMO_TEMPLATE 原文
- * @param {{proxies: string, nodeNames: string[], vpnGateProxies?: string, vpnGateNames?: string[],
- *          chainProxies?: string, chainNames?: string[]}} data
- *        proxies: 节点块文本，首字符为 "\n"（"\n  - name: ..."）；
- *        nodeNames: 平铺的节点名列表，注入 __NODE_NAMES__；
- *        chainProxies: 链式落地节点块文本（首字符为 "\n"，相邻节点块之间以 1 个空行分隔），
- *                      省略/空串时删除占位行；
- *        chainNames: 链式落地节点名列表（按当前节点顺序），注入 __LANDING_PROXIES__；
- *        vpnGateProxies: VPN Gate 节点块文本（首字符为 "\n"，相邻节点块之间以 1 个空行分隔），
- *                        省略/空串时删除占位行；
- *        vpnGateNames: VPN Gate 节点名列表（按 proxies 定义顺序传入），注入 __LANDING_PROXIES__；
- *                        渲染时先排序再添加（国家代码升序 → 住宅优先于机房 → 序号数值升序），
- *                        首项固定为「🚀 Selección de nodo」；传入数组不会被原地修改
- * @returns {string} 可被 mihomo 直接加载的完整 YAML
- */
+/** Rellena la plantilla mihomo por líneas, saltando los comentarios. */
 function renderMihomoConfig(template, {
     proxies,
     nodeNames,
@@ -2747,8 +2036,6 @@ function renderMihomoConfig(template, {
             continue;
         }
         if (line.trim() === "__CHAIN_PROXIES__") {
-            // 无链式节点时不输出该行（整行删除，不留下缩进空行）
-            // 有链式节点时先补一个空行：与 WARP 节点块之间的分块风格保持一致（恰好 1 个空行）
             if (chainBlock) {
                 lines.push("");
                 lines.push(chainBlock);
@@ -2756,8 +2043,6 @@ function renderMihomoConfig(template, {
             continue;
         }
         if (line.trim() === "__VPNGATE_PROXIES__") {
-            // 无落地节点时不输出该行（整行删除，不留下缩进空行）
-            // 有落地节点时先补一个空行：与 WARP（或链式）节点块之间的分块风格保持一致（恰好 1 个空行）
             if (gateBlock) {
                 lines.push("");
                 lines.push(gateBlock);
@@ -2771,37 +2056,16 @@ function renderMihomoConfig(template, {
         .split("\n")
         .filter((l) => !/^\s*#/.test(l))
         .join("\n");
-    // 字符类含 0-9：万一以后模板里出现带数字的占位符名（如 __NODE_NAMES_MASQUE_H2__）也能拦住
     if (/__[A-Z0-9_]+__/.test(dataLines)) throw new Error("subscription template not fully rendered");
     return out;
 }
 
-/**
- * 生成最终订阅 YAML：按端点配置交叉展开生成全部 WARP 节点，填充策略组与节点名，
- * 并把链式落地节点（socks5 / http / https）与已选点的 VPN Gate OpenVPN 落地节点（带 name）
- * 拼进 proxies 与「🏠 Selección de salida」分组。
- * 节点块排版：WARP 块之间、链式块之间、落地节点块之间，以及相邻两类节点块之间，
- * 均以恰好 1 个空行分隔（空行对 YAML 合法，便于人眼分辨相邻节点块）。
- * @param {object} wg AmneziaWG 设备记录
- * @param {object} masque MASQUE 设备记录
- * @param {object[]} [vpnGateNodes] 已选点的 VPN Gate 节点数组（元素含 name 与渲染所需字段）；
- *        省略/空数组时「🏠 Selección de salida」不含 VPN Gate 成员，输出为 WARP 节点 + 3 个分组；
- *        数组顺序 = proxies: 里的落地节点定义顺序（库存 + 上游合并顺序），此处不做排序；
- *        「🏠 Selección de salida」成员列表另由 renderLandingProxies 排序（国家代码升序 → 住宅优先于机房 →
- *        序号数值升序，首项固定「🚀 Selección de nodo」），两者顺序可以不同
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
- * @param {boolean} [includeIpv6] 是否为 IPv6 来源请求（为 true 时追加各协议 ipv6s 补充节点）
- * @param {object[]} [chainNodes] 链式落地节点数组（按当前节点顺序传入，直接决定 proxies 与
- *        「🏠 Selección de salida」里的相对顺序）；省略/空数组时输出与改动前保持等价
- * @returns {string} 可被 mihomo 直接加载的完整 YAML（确定性输出，无时间戳）
- */
-function 生成完整配置(wg, masque, vpnGateNodes = [], endpoints = CFG.endpoints, includeIpv6 = false, chainNodes = []) {
-    const { proxies, nodeNames } = 生成proxies(wg, masque, endpoints, includeIpv6);
+/** Suscripción YAML final: nodos WARP + salidas VPN Gate/cadena si las hubiera. */
+function buildMihomoSubscription(wg, masque, vpnGateNodes = [], endpoints = CFG.endpoints, includeIpv6 = false, chainNodes = []) {
+    const { proxies, nodeNames } = buildProxies(wg, masque, endpoints, includeIpv6);
     const gate = Array.isArray(vpnGateNodes) ? vpnGateNodes : [];
-    // 每个落地节点块自带前导 "\n"；用 "\n" 连接后相邻两块之间恰好是 1 个空行
     const vpnGateProxies = gate.map(renderVpnGateProxy).join("\n");
     const vpnGateNames = gate.map((node) => String(node.name));
-    // 链式节点同样先归一化（挡 KV 脏数据），无效节点整条丢弃，不影响整份订阅
     const chain = Array.isArray(chainNodes)
         ? chainNodes.map(normalizeChainNode).filter((node) => node !== null)
         : [];
@@ -2818,40 +2082,18 @@ function 生成完整配置(wg, masque, vpnGateNodes = [], endpoints = CFG.endpo
 }
 
 /* ---------------------------------------------------------------------------
- * 8.1 Shadowrocket（小火箭）订阅：wg:// / masque:// 导入链接
- *
- * 链接格式与编码规范见 demo/shadowrocket-import-formats.md。要点：
- *   - 节点顺序 / 数量 / 命名与 mihomo 节点完全一致（同一套 expandEndpoints + uniqueNodeName）；
- *   - AmneziaWG：wg://host:port?...&obfs=amneziawg&obfsParam=<URL 编码 JSON>&flag=CDN#名称
- *   - MASQUE：masque://host:port?...&flag=CDN#名称，H2（network h2）必须带 h2=1，H3 绝不带；
- *   - 编码按真机导出风格：+ → %2B、= → %3D，而 / , : 保持原样（见 encodeSrValue）。
+ * 8.1 Suscripción Shadowrocket: enlaces wg:// y masque:// en Base64.
+ * Mismos nodos y orden que el YAML. Ojo: H2 lleva h2=1 y H3 nunca.
  * ------------------------------------------------------------------------- */
 
-/** Shadowrocket 隧道内固定地址（与 YAML 节点 `ip: 172.16.0.2` 一致，链接里不写 /32）。 */
 const SR_TUNNEL_IP = "172.16.0.2";
-/** Shadowrocket 链接固定字段：保活秒数（对应 YAML persistent-keepalive）。 */
 const SR_KEEPALIVE = 25;
-/** Shadowrocket 链接固定字段：拥塞控制算法（对应 YAML congestion-controller: bbr）。 */
 const SR_CONGESTION = "bbr";
-/** 小火箭自动附加的节点标记（真机导出为 CDN）。 */
 const SR_FLAG = "CDN";
-/** obfsParam 里真机自动补齐的两个布尔字段（源配置没有，按真机默认 "false" 写入）。 */
 const SR_AWG_RANDOM_TRAILERS = "false";
 const SR_AWG_DISABLE_COOKIES = "false";
 
-/**
- * Shadowrocket 真机导出风格的 query 值编码。
- *
- * 与标准 encodeURIComponent 的差异（见 demo 第 3 节）：
- *   - `+` → `%2B`、`=` → `%3D`（base64 与 query 语义都必须转义）；
- *   - `{` `}` `"` `<` `>` 空格 → `%7B` `%7D` `%22` `%3C` `%3E` `%20`（obfsParam JSON 需要）；
- *   - 但 `/`、`,`、`:` **保持原样**：base64 里的 `/`、`dns`/`reserved` 的逗号分隔、
- *     `uri=https://...` 的冒号与斜杠都按真机导出不转义（全量转义会被小火箭拒绝导入）。
- *
- * 实现方式：先做标准 encodeURIComponent，再把这三类被转义掉的字符精确还原。
- * @param {unknown} value 原始值（内部转字符串）
- * @returns {string} 可直接拼进 query 的编码结果
- */
+/** Codificación de valores estilo Shadowrocket: como encodeURIComponent pero deja / , : tal cual. */
 function encodeSrValue(value) {
     return encodeURIComponent(String(value === null || value === undefined ? "" : value))
         .replace(/%2F/g, "/")
@@ -2859,33 +2101,15 @@ function encodeSrValue(value) {
         .replace(/%3A/g, ":");
 }
 
-/**
- * 把已解析端点格式化成链接里的 host:port（IPv6 字面量统一规范化为 RFC 5952 并加单层方括号）。
- * @param {{ip: string, port: number}} endpoint 已解析端点
- * @returns {string} 形如 "162.159.192.185:2408" 或 "[2606:4700::1]:2408"
- */
+/** Endpoint como host:puerto (IPv6 entre corchetes). */
 function srHostPort(endpoint) {
     const host = normalizeEndpointHost(endpoint.ip);
     return `${host.includes(":") ? `[${host}]` : host}:${endpoint.port}`;
 }
 
-/**
- * 生成一条 AmneziaWG 的 Shadowrocket 导入链接（wg://）。
- *
- * 字段来源：publicKey = 服务端公钥（dev.serverPublicKey 或内置兜底），privateKey = 本机私钥，
- * ip 固定 172.16.0.2（不带 /32），mtu/dns 取 CFG，keepalive 25、udp=1、
- * reserved 取设备记录（wgReserved，旧记录兜底 0,0,0）、
- * obfs=amneziawg、flag=CDN。obfsParam 为 awgObfsFields 产物序列化后的 JSON 再 URL 编码，
- * 所有值都是字符串（h1..h4 单值写 "1".."4"，i1 原样保留）。
- *
- * @param {object} dev AmneziaWG 设备记录（需含 privateKey）
- * @param {{ip: string, port: number}} endpoint 已解析端点
- * @param {string} name 节点名（链接 #片段，URL 编码后写入）
- * @returns {string} wg:// 链接
- * @throws {Error} 私钥非法时（由 assertWgPrivateKey 抛出，与 YAML 路径一致）
- */
+/** Enlace wg:// de un nodo AmneziaWG. */
 function shadowrocketWgLink(dev, endpoint, name) {
-    // 与 GetAmneziaWG 走同一道校验：坏凭证在两种订阅里同样抛错（/sub 会兜底成 404）
+    // misma validación de clave que en YAML: credencial mala = error
     assertWgPrivateKey(dev.privateKey);
 
     const fallback = defaultEndpoint(PROTOCOL_AWG, undefined);
@@ -2923,23 +2147,14 @@ function shadowrocketWgLink(dev, endpoint, name) {
     return `wg://${srHostPort(target)}?${query.join("&")}#${encodeURIComponent(String(name))}`;
 }
 
-/**
- * 生成一条 MASQUE 的 Shadowrocket 导入链接（masque://）。
- *
- * @param {object} dev MASQUE 设备记录（需含 publicKey）
- * @param {{ip: string, port: number}} endpoint 已解析端点
- * @param {string} name 节点名（链接 #片段，URL 编码后写入）
- * @param {"h2"|"quic"} network 传输网络：h2 带 `h2=1`，quic（H3）绝不带
- * @returns {string} masque:// 链接
- * @throws {Error} 设备缺少边缘公钥时（与 masqueNode 同一道校验）
- */
+/** Enlace masque:// de un nodo MASQUE. */
 function shadowrocketMasqueLink(dev, endpoint, name, network) {
     if (!dev || !dev.publicKey) throw new Error("Al dispositivo MASQUE le falta la clave pública del borde; no se puede aplicar el pinning");
     const protocol = network === "h2" ? PROTOCOL_H2 : PROTOCOL_H3;
     const fallback = defaultEndpoint(protocol, dev);
     const target = parseEndpoint(endpoint, fallback.port, fallback);
 
-    // ip 只写 IPv4，去掉 /32 等掩码；设备记录缺地址时回退隧道固定地址
+    // solo IPv4, sin máscara
     const ipText = String(dev.addressV4 || "").split("/")[0].trim();
     const ip = ipText || SR_TUNNEL_IP;
 
@@ -2951,29 +2166,17 @@ function shadowrocketMasqueLink(dev, endpoint, name, network) {
         `dns=${encodeSrValue(CFG.dns.join(","))}`,
         "udp=1",
         `cc=${SR_CONGESTION}`,
-        `sni=${encodeSrValue(随机SNI域名())}`,
+        `sni=${encodeSrValue(randomSniDomain())}`,
         `uri=${encodeSrValue(EDGE_URI)}`,
     ];
-    // H2 必须带 h2=1（放在 uri 之后、flag 之前）；H3 是默认模式，带了这个参数反而会按 TCP 去连
+    // H2 lleva h2=1; en H3 ese parámetro haría que conectara por TCP
     if (network === "h2") query.push("h2=1");
     query.push(`flag=${SR_FLAG}`);
     return `masque://${srHostPort(target)}?${query.join("&")}#${encodeURIComponent(String(name))}`;
 }
 
-/**
- * 生成全部节点的 Shadowrocket 导入链接。
- *
- * 节点顺序 / 数量 / 命名与 mihomo 节点完全一致：按 PROTOCOL_ORDER
- * （AmneziaWG → MASQUE_H2 → MASQUE_H3）逐协议 expandEndpoints，
- * 名称 `${protocol}-${index+1}` 并经 uniqueNodeName 去重（同一份 Set 语义）。
- *
- * @param {object} wg AmneziaWG 设备记录（KV warp:wg:v1）
- * @param {object} masque MASQUE 设备记录（KV warp:masque:v1）
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
- * @param {boolean} [includeIpv6] 是否为 IPv6 来源请求（为 true 时追加各协议 ipv6s 补充节点）
- * @returns {string[]} 链接数组，顺序与 mihomo 订阅里的节点顺序一致
- */
-function 生成Shadowrocket链接(wg, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
+/** Todos los enlaces Shadowrocket, en el mismo orden que los nodos YAML. */
+function buildShadowrocketLink(wg, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
     const used = new Set();
     const links = [];
 
@@ -2991,99 +2194,50 @@ function 生成Shadowrocket链接(wg, masque, endpoints = CFG.endpoints, include
     return links;
 }
 
-/**
- * 生成 Shadowrocket 标准订阅正文：每条链接一行，整体做标准 Base64（非 URL-safe）。
- * 节点顺序 / 数量 / 命名与 mihomo 订阅一致；与 YAML 路径同理，端点 CIDR 取址与 MASQUE 的
- * `sni` 每次请求各自随机，因此正文不逐字节可复算（无时间戳字段）。
- * @param {object} wg AmneziaWG 设备记录
- * @param {object} masque MASQUE 设备记录
- * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
- * @param {boolean} [includeIpv6] 是否为 IPv6 来源请求（为 true 时追加各协议 ipv6s 补充节点）
- * @returns {string} Base64 订阅正文（UTF-8 安全）
- */
-function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
-    const links = 生成Shadowrocket链接(wg, masque, endpoints, includeIpv6);
+/** Cuerpo de la suscripción Shadowrocket: enlaces por línea, todo en Base64. */
+function buildShadowrocketSubscription(wg, masque, endpoints = CFG.endpoints, includeIpv6 = false) {
+    const links = buildShadowrocketLink(wg, masque, endpoints, includeIpv6);
     if (!links.length) throw new Error("shadowrocket subscription is empty");
     return b64(te.encode(links.join("\n")));
 }
 
 /* ---------------------------------------------------------------------------
- * 8.2 VPN Gate 住宅落地：OpenVPN 节点池（仅 mihomo YAML 订阅附带）
- *
- * 数据来源：VPN Gate 公共 API（CSV，第 14 列 = 整份 .ovpn 的 base64）。
- * 取舍（见 demo/XEHN VPNGate OpenVPN 家宽落地实现分析.md §2.1 / §5.1 / §6 / §12）：
- *   - 只收 TCP：mihomo 的 openvpn 出站只有 TCP 拨号路径，UDP 中继不可能可用；
- *   - 只收内联 ca / cert / key 齐全的 profile：缺凭据无法渲染出站；
- *   - 落地节点经载体拨出：节点块固定带 dialer-proxy（指向「🚀 Selección de nodo」）；
- *   - 家宽 / 机房用离线先验：HostName 以 public-vpn 开头视为机房（排序靠后），其余按家宽；
- *   - 节点命名：`<国旗> <中文国家名>-<住宅|机房>-<序号>`（国旗与国名间有一个空格），如 `🇯🇵 日本-住宅-1`、`🇯🇵 日本-机房-1`
- *     （国旗由上游 `CountryShort` 转区域指示符；中文名统一由 Intl.DisplayNames 生成，
- *     不做特殊覆盖；Intl 翻译不到时退回上游 `CountryLong` 或国家代码 + 白旗 🏳️）；
- *   - 池是「库存 + 最新版」两层语义：KV 里存的是上一次成功拉取的库存快照（≤24）；
- *     每次 YAML /sub 都直读库存 + 实时请求上游：上游成功 → 先把最新版原样覆写进 KV
- *     （不设过期，上游故障期间库存也不会丢），再把「覆盖前库存 + 最新版」按 host|port
- *     去重合并下发；上游失败 → 不动 KV，只下发库存。
- *   - 拉取为流式读取 + 6s 超时：超时 / 读流中断时保留已完整收到的 CSV 行继续解析
- *     （上游慢响应下也能产出住宅节点）；完全无可用行 / 非 2xx / 连接失败按上游失败处理，
- *     不覆盖 KV（避免把可用库存清成空池）。
- *   - 每次拉取（即每次 YAML 订阅）在返回前输出且仅输出一条 `[vpngate] {json}` 日志：
- *     `{"kv":库存有效节点数,"upstream":上游本次有效节点数,"merged":最终下发节点数,"stats":{分组计数}}`
- *     （见 summarizeVpnGateNodeStats / logVpnGatePoolStats），只含数量与「国家代码 + 类别」分组名，
- *     不含 token / host / 端口 / 凭据；日志失败静默忽略，绝不影响订阅响应。
- * 任何失败（网络、解析、KV）都不影响订阅生成：落地节点为空时「🏠 Selección de salida」只剩 ["🚀 Selección de nodo"]。
+ * 8.2 VPN Gate: pool OpenVPN de salida (solo YAML, desactivado por defecto)
+ * Solo nodos TCP (el openvpn de mihomo no marca UDP). Nombres visibles en
+ * español: «bandera País-residencial-n» o «bandera País-centro de datos-n».
  * ------------------------------------------------------------------------- */
 
-/** VPN Gate 公共 API 地址（iphone CSV 接口，第 14 列为 .ovpn 的 base64）。 */
+// API pública de VPN Gate (CSV; la columna 14 trae el .ovpn en base64)
 const VPNGATE_API_URL = "https://www.vpngate.net/api/iphone/";
-/**
- * 单次上游最多选取的落地节点数（与上游客户端连接候选上限一致）：
- * 既是一次上游成功写入 KV 库存的节点数上限（库存就是某次上游结果的原样快照，不会累积），
- * 也是响应侧合并前的每边上限——响应 = 库存（≤24）+ 最新版（≤24）去重后最多 48 个。
- */
+/** Máximo de nodos por tanda: lo que se guarda en KV y lo que se mezcla al responder. */
 const VPNGATE_MAX_NODES = 24;
-/** 拉取 VPN Gate API 的超时（毫秒）；超时后保留流式读取中已完整收到的 CSV 行。 */
+// tiempo límite al pedir el CSV; se aprovechan las filas ya recibidas
 const VPNGATE_TIMEOUT_MS = 6000;
-/** 落地节点块 dialer-proxy 固定指向的分组（WARP 载体，组名带 emoji）。 */
+// grupo por el que salen estos nodos (el transporte WARP)
 const VPNGATE_DIALER_PROXY = "🚀 Selección de nodo";
-/** 落地节点命名的类别后缀：家宽（普通节点，排序靠前）与机房（public-vpn 前缀的节点）。 */
-const VPNGATE_LABEL_HOME = "住宅";
-const VPNGATE_LABEL_IDC = "机房";
-/**
- * 落地节点名的合法格式（当前展示命名）。
- * 形如 `🇯🇵 日本-住宅-1`、`🇯🇵 日本-机房-2`：国旗 emoji（两位区域指示符或白旗 🏳️）+ 一个空格 +
- * 非空国家名 + `-(住宅|机房)-` + 从 1 递增的序号（无前导零）。
- */
-const VPNGATE_NAME_RE = /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|🏳️) .+-(?:住宅|机房)-[1-9]\d*$/u;
-/**
- * 旧命名格式（`JP住宅-1` / `KR机房-2`）：只用于兼容迁移已存在的 KV 库存（v2 键）。
- * 读到旧名节点时 vpnGateStockNodes 会经 nameVpnGateNodes 统一改成新展示名，下游不再产生旧名。
- */
-const VPNGATE_LEGACY_NAME_RE = /^[A-Z0-9]+(?:住宅|机房)-[1-9]\d*$/;
-/**
- * 国家代码别名：上游偶尔用非 ISO 写法时映射到 ISO 3166-1 alpha-2，保证国旗 emoji 与中文名正确。
- */
+// Etiquetas visibles de categoría: residencial va antes que centro de datos.
+const VPNGATE_LABEL_HOME = "residencial";
+const VPNGATE_LABEL_IDC = "centro de datos";
+/** Formato válido de nombre de salida, con etiquetas en español. */
+const VPNGATE_NAME_RE = /^(?:[\u{1F1E6}-\u{1F1FF}]{2}|🏳️) .+-(?:residencial|centro de datos)-[1-9]\d*$/u;
+// Alias de código de país no ISO -> ISO, para bandera y nombre correctos.
 const VPNGATE_COUNTRY_CODE_ALIASES = Object.freeze({ UK: "GB" });
-/** CSV 最多解析的行数（解析满即停）。 */
+// filas CSV máximas a parsear
 const VPNGATE_PARSE_CAP = 600;
-/** 请求 VPN Gate API 时携带的 User-Agent。 */
+// User-Agent al pedir la API
 const VPNGATE_USER_AGENT = "Warp.yaml";
-/** .ovpn 缺省值：remote 未写端口、dev、ping、ping-restart 倍数、握手超时。 */
+// valores por defecto del .ovpn si faltan
 const VPNGATE_DEFAULT_PORT = 1194;
 const VPNGATE_DEFAULT_DEV = "tun";
 const VPNGATE_DEFAULT_PING = 10;
 const VPNGATE_PING_RESTART_FACTOR = 6;
 const VPNGATE_HANDSHAKE_TIMEOUT = 30;
-/** 允许出现在节点块里的 TLS 静态密钥字段名（三者互斥，按此优先级只输出一个；也是渲染白名单）。 */
+// campos TLS permitidos en el YAML (lista blanca, en este orden de prioridad)
 const VPNGATE_TLS_KIND_ORDER = ["tls-crypt-v2", "tls-crypt", "tls-auth"];
-/** 内联块标签 → 收集桶（`<tag>` … `</tag>`）：ca / cert / key 必备，tls-* 可选。 */
+// etiquetas de bloque inline del .ovpn
 const VPNGATE_INLINE_TAGS = ["ca", "cert", "key", "tls-auth", "tls-crypt", "tls-crypt-v2"];
 
-/**
- * 解析一行 CSV（支持引号字段）。
- * 规则：引号内逗号不切分；`""` 转义为一个 `"`；未闭合的引号容错（已收集内容照常返回）。
- * @param {string} line 单行 CSV 原文
- * @returns {string[]} 字段数组（原样，不 trim）
- */
+/** Parsea una línea CSV con comillas. */
 function splitVpnGateCsvLine(line) {
     const fields = [];
     let cur = "";
@@ -3118,12 +2272,7 @@ function splitVpnGateCsvLine(line) {
     return fields;
 }
 
-/**
- * 取 CSV 第 14 列（OpenVPN_ConfigData_Base64）并解码成 .ovpn 文本。
- * 解码链路：atob → Uint8Array → TextDecoder("utf-8")；失败返回空串（该行会被丢弃）。
- * @param {unknown} field CSV 第 14 列原文
- * @returns {string} .ovpn 文本，或空串表示不可用
- */
+/** Decodifica la columna 14 del CSV a texto .ovpn. */
 function decodeVpnGateProfile(field) {
     const raw = String(field === null || field === undefined ? "" : field).replace(/\s+/g, "");
     if (!raw) return "";
@@ -3135,13 +2284,7 @@ function decodeVpnGateProfile(field) {
     }
 }
 
-/**
- * 解析 VPN Gate API 的 CSV 正文，返回可用字段数组列表。
- * 规则：去 CR；跳过空行、`*` 开头行、`#` 开头行；列数 < 15 跳过；`fields[1] === "IP"` 表头跳过；
- * 最多解析 VPNGATE_PARSE_CAP 行（解析满即停）。
- * @param {string} text API 响应正文
- * @returns {string[][]} 字段数组列表
- */
+/** Parsea el CSV de VPN Gate y se queda con las filas utilizables. */
 function parseVpnGateCsv(text) {
     const rows = [];
     const lines = String(text === null || text === undefined ? "" : text).replace(/\r/g, "").split("\n");
@@ -3160,23 +2303,14 @@ function parseVpnGateCsv(text) {
     return rows;
 }
 
-/**
- * 归一 OpenVPN 的 proto 取值：TCP 系 / 未知 / 缺失 → "tcp"（按 TCP 处理），UDP 系 → "udp"。
- * TCP 系含 tcp、tcp-client、tcp4、tcp6（及其 -client 变体）；UDP 系含 udp、udp4、udp6。
- * @param {unknown} raw proto 原值
- * @returns {"tcp"|"udp"}
- */
+/** proto de OpenVPN normalizado: familia TCP/desconocido -> tcp, familia UDP -> udp. */
 function normalizeOpenVpnProto(raw) {
     const v = String(raw === null || raw === undefined ? "" : raw).trim().toLowerCase();
     if (v === "udp" || v === "udp4" || v === "udp6") return "udp";
     return "tcp";
 }
 
-/**
- * 归一 comp-lzo 取值：裸 `comp-lzo` 视为 "yes"，`no` 归一为空串（不输出），其余原样小写。
- * @param {unknown} value comp-lzo 后的参数
- * @returns {string} 可写入 YAML 的值，空串表示省略该字段
- */
+/** comp-lzo normalizado. */
 function normalizeCompLzo(value) {
     const v = String(value === null || value === undefined ? "" : value).trim().toLowerCase();
     if (!v) return "yes";
@@ -3184,11 +2318,7 @@ function normalizeCompLzo(value) {
     return v;
 }
 
-/**
- * 解析非负整数参数（ping / ping-restart 用）；非法或 <= 0 返回 0（表示未给）。
- * @param {unknown} value 参数原文
- * @returns {number}
- */
+/** Entero positivo o 0 si no vale. */
 function parsePositiveInt(value) {
     const text = String(value === null || value === undefined ? "" : value).trim();
     if (!/^\d{1,6}$/.test(text)) return 0;
@@ -3196,11 +2326,7 @@ function parsePositiveInt(value) {
     return n > 0 ? n : 0;
 }
 
-/**
- * 从内联块收集结果里挑出唯一一个 TLS 静态密钥块（互斥，按 tls-crypt-v2 > tls-crypt > tls-auth）。
- * @param {Record<string, string[]>} blocks 标签 → 块内容行数组
- * @returns {{kind: string, value: string}} kind 为空串表示没有该块
- */
+/** Elige el único bloque TLS estático según prioridad. */
 function pickVpnGateTlsBlock(blocks) {
     for (const kind of VPNGATE_TLS_KIND_ORDER) {
         const value = (blocks[kind] || []).join("\n").trim();
@@ -3209,23 +2335,7 @@ function pickVpnGateTlsBlock(blocks) {
     return { kind: "", value: "" };
 }
 
-/**
- * 解析 `.ovpn` 文本（只取渲染 mihomo openvpn 出站所需的字段）。
- *
- * 支持形态：行级指令 + 内联块（<ca> <cert> <key> <tls-auth> <tls-crypt> <tls-crypt-v2>，
- * 块内容按行拼接后 trim）；CRLF 先归一为 LF；`#` / `;` 开头的注释行忽略。
- *
- * 判定不可用（返回 null）的情形：
- *   - 没有 remote（或 host 为空），或 remote 显式写的端口不是 1..65535 的整数；
- *   - proto 归一为 udp（mihomo 的 openvpn 出站只有 TCP 拨号路径）；
- *   - 内联 ca / cert / key 任一缺失。
- *
- * @param {string} text .ovpn 原文
- * @returns {{host: string, port: number, proto: string, dev: string, cipher: string,
- *            dataCiphers: string[], auth: string, ca: string, cert: string, key: string,
- *            tlsKind: string, tlsValue: string, keyDirection: string, compLzo: string,
- *            ping: number, pingRestart: number}|null}
- */
+/** Parsea un .ovpn: solo los campos que necesita el YAML de mihomo. */
 function parseOpenVpnProfile(text) {
     const lines = String(text === null || text === undefined ? "" : text).replace(/\r/g, "").split("\n");
     const blocks = /** @type {Record<string, string[]>} */ ({});
@@ -3270,7 +2380,6 @@ function parseOpenVpnProfile(text) {
         const parts = line.split(/\s+/);
         const directive = parts[0].toLowerCase();
         if (directive === "remote") {
-            // 只取第一条 remote；显式端口非法 → 整个节点跳过
             if (!seenRemote) {
                 seenRemote = true;
                 remoteHost = (parts[1] || "").trim();
@@ -3338,21 +2447,13 @@ function parseOpenVpnProfile(text) {
     };
 }
 
-/**
- * 把 CSV 里的数值列转成有限数字（空 / 非法 / NaN → 0）。
- * @param {unknown} value 列原文
- * @returns {number}
- */
+/** Número finito desde una columna CSV; vacío o inválido = 0. */
 function toFiniteNumber(value) {
     const n = Number(String(value === null || value === undefined ? "" : value).trim());
     return Number.isFinite(n) ? n : 0;
 }
 
-/**
- * 把 CountryShort 清洗成节点名里的国家代码：大写、只留 `[A-Z0-9]`，结果为空则用 "XX"。
- * @param {unknown} raw CountryShort 原值
- * @returns {string}
- */
+/** Código de país limpio para nombres: mayúsculas y [A-Z0-9], o "XX". */
 function sanitizeCountryCode(raw) {
     const cleaned = String(raw === null || raw === undefined ? "" : raw)
         .trim()
@@ -3361,13 +2462,7 @@ function sanitizeCountryCode(raw) {
     return cleaned || "XX";
 }
 
-/**
- * 落地节点排序比较器（顺序固定）：
- *   机房/家宽（家宽在前）→ Score 降序 → Speed 降序 → Ping 升序（<=0/缺失视为无穷）→ host 升序 → port 升序。
- * @param {object} a 节点 A
- * @param {object} b 节点 B
- * @returns {number}
- */
+/** Orden de nodos VPN Gate: residencial primero, luego score, velocidad y ping. */
 function compareVpnGateNodes(a, b) {
     if (a.classRank !== b.classRank) return a.classRank - b.classRank;
     if (a.score !== b.score) return b.score - a.score;
@@ -3380,12 +2475,7 @@ function compareVpnGateNodes(a, b) {
     return a.port - b.port;
 }
 
-/**
- * 选点：先按排序顺序取每个国家的第一个节点（保证国家覆盖），再按排序顺序补满上限。
- * @param {object[]} nodes 已排序的节点列表
- * @param {number} max 上限
- * @returns {object[]} 选中的节点（顺序 = 先国家覆盖、后补满）
- */
+/** Selección: primero un nodo por país y luego se rellena hasta el máximo. */
 function selectVpnGateNodes(nodes, max) {
     const limit = max > 0 ? max : 0;
     if (!limit) return [];
@@ -3409,12 +2499,7 @@ function selectVpnGateNodes(nodes, max) {
     return picked;
 }
 
-/**
- * 把两位 ISO 国家/地区代码转成国旗 emoji（区域指示符字母）：JP → 🇯🇵。
- * 仅接受两位大写字母，其它输入返回白旗 🏳️（不伪造不存在的国旗）。
- * @param {string} countryCode 两位大写国家代码
- * @returns {string}
- */
+/** Código ISO de 2 letras a bandera emoji; si no vale, bandera blanca. */
 function vpnGateFlagEmoji(countryCode) {
     const cc = String(countryCode === null || countryCode === undefined ? "" : countryCode).toUpperCase();
     if (!/^[A-Z]{2}$/.test(cc)) return "🏳️";
@@ -3424,42 +2509,26 @@ function vpnGateFlagEmoji(countryCode) {
     );
 }
 
-/** Intl.DisplayNames("zh-Hans", {type:"region"}) 惰性实例：undefined=未初始化，null=环境不可用。 */
+// Intl.DisplayNames en español, creado una sola vez (null si el entorno no lo trae).
 let vpnGateRegionDisplayNames;
-/**
- * 取懒加载的中文地区名显示器；运行环境不支持 Intl.DisplayNames 时返回 null（调用方回退英文名/代码）。
- * @returns {Intl.DisplayNames|null}
- */
+/** Nombres de país en español vía Intl; null si no está disponible. */
 function vpnGateRegionNames() {
     if (vpnGateRegionDisplayNames !== undefined) return vpnGateRegionDisplayNames;
     try {
-        vpnGateRegionDisplayNames = new Intl.DisplayNames(["zh-Hans"], { type: "region" });
+        vpnGateRegionDisplayNames = new Intl.DisplayNames(["es"], { type: "region" });
     } catch {
         vpnGateRegionDisplayNames = null;
     }
     return vpnGateRegionDisplayNames;
 }
 
-/**
- * 归一国家代码：大写、只留 [A-Z0-9]、为空用 "XX"，再应用别名映射（如 UK → GB）。
- * @param {unknown} raw 原始 CountryShort（或已归一代码）
- * @returns {string} 归一后的国家代码（至少 "XX"）
- */
+/** Código de país normalizado, con alias aplicados. */
 function normalizeVpnGateCountryCode(raw) {
     const cc = sanitizeCountryCode(raw);
     return VPNGATE_COUNTRY_CODE_ALIASES[cc] || cc;
 }
 
-/**
- * 解析节点的展示用国家信息：国旗 emoji + 中文国家名（无任何特殊地区名覆盖）。
- * 规则：
- *   1) 两位字母代码交给 Intl.DisplayNames("zh-Hans") 翻译；返回值等于代码本身或「未知地区」视为不认识；
- *   2) 不认识 / 非两位代码 / Intl 不可用：白旗 🏳️ + 上游 CountryLong（没有则用国家代码），避免出现伪国旗；
- *      `countryLong` 内部的换行 / 行分隔符（`\r`、`\n`、U+2028、U+2029）会先折叠为空格再去除首尾空白。
- * @param {string} cc 已归一的国家代码
- * @param {unknown} countryLong 上游 CountryLong 原文（可空）
- * @returns {{cc: string, flag: string, name: string}}
- */
+/** País para mostrar: bandera + nombre en español, con reserva al nombre del upstream. */
 function resolveVpnGateCountry(cc, countryLong) {
     const longName = String(countryLong === null || countryLong === undefined ? "" : countryLong)
         .replace(/[\r\n\u2028\u2029]+/g, " ")
@@ -3474,55 +2543,35 @@ function resolveVpnGateCountry(cc, countryLong) {
                 localized = "";
             }
         }
-        if (localized && localized !== cc && localized !== "未知地区") {
+        if (localized && localized !== cc && localized !== "Región desconocida") {
             return { cc, flag: vpnGateFlagEmoji(cc), name: localized };
         }
     }
     return { cc, flag: "🏳️", name: longName || cc };
 }
 
-/**
- * 取节点所属国家代码：优先节点上的 countryShort 字段；缺失（旧库存 / 手工构造）时从名字兜底：
- * 先试旧命名 `JP住宅-1` 的字面前缀，再试新命名的国旗 emoji 反解；都没有则 "XX"。
- * @param {object} node 落地节点
- * @returns {string} 归一后的国家代码（至少 "XX"）
- */
+/** Código de país de un nodo, desde su campo o deducido del nombre. */
 function vpnGateNodeCountryCode(node) {
     const rawShort = node && node.countryShort;
     if (rawShort !== null && rawShort !== undefined && String(rawShort).trim() !== "") {
         return normalizeVpnGateCountryCode(rawShort);
     }
     const name = node && typeof node.name === "string" ? node.name : "";
-    const legacy = /^([A-Z0-9]+)(?:住宅|机房)-[1-9]\d*$/.exec(name);
-    if (legacy) return normalizeVpnGateCountryCode(legacy[1]);
     const fromFlag = vpnGateCountryCodeFromFlag(name);
     if (fromFlag) return normalizeVpnGateCountryCode(fromFlag);
     return "XX";
 }
 
-/**
- * 取节点类别（住宅 / 机房）：优先 classRank（0=住宅，1=机房）；缺失时从名字后缀兜底。
- * @param {object} node 落地节点
- * @returns {string} VPNGATE_LABEL_HOME 或 VPNGATE_LABEL_IDC
- */
+/** Categoría de un nodo: residencial o centro de datos, desde classRank o del nombre. */
 function vpnGateNodeLabel(node) {
     if (node && node.classRank === 1) return VPNGATE_LABEL_IDC;
     if (node && node.classRank === 0) return VPNGATE_LABEL_HOME;
     const name = node && typeof node.name === "string" ? node.name : "";
-    const suffix = /-(住宅|机房)-[1-9]\d*$/.exec(name) || /(住宅|机房)-[1-9]\d*$/.exec(name);
-    return suffix && suffix[1] === VPNGATE_LABEL_IDC ? VPNGATE_LABEL_IDC : VPNGATE_LABEL_HOME;
+    const suffix = /-(residencial|centro de datos)-[1-9]\d*$/.exec(name) || /(residencial|centro de datos)-[1-9]\d*$/.exec(name);
+    return suffix && (suffix[1] === VPNGATE_LABEL_IDC) ? VPNGATE_LABEL_IDC : VPNGATE_LABEL_HOME;
 }
 
-/**
- * 给选中的节点命名：`<国旗> <中文国家名>-<住宅|机房>-<n>`（国旗与国名间有一个空格），
- * 如 `🇯🇵 日本-住宅-1`、`🇯🇵 日本-机房-1`。
- * 国旗与中文名来自节点上的 countryShort（上游 CountryShort 归一）与 countryLong（兜底英文名）；
- * 序号按 `(展示前缀 | 类别)` 维度在最终选点顺序中从 1 递增，保证唯一且可读
- * （如 `🇯🇵 日本-住宅-1`、`🇯🇵 日本-住宅-2`、`🇯🇵 日本-机房-1` 各自独立计数；
- *   兜底英文名恰好相同也能靠序号区分，节点名不会重复）。
- * @param {object[]} nodes 选中的节点
- * @returns {object[]} 带 name 字段的新节点数组（不改原对象）
- */
+/** Pone nombre visible a los nodos: «bandera País-etiqueta-n», contando por país y categoría. */
 function nameVpnGateNodes(nodes) {
     const counters = new Map();
     return (Array.isArray(nodes) ? nodes : []).map((node) => {
@@ -3537,13 +2586,7 @@ function nameVpnGateNodes(nodes) {
     });
 }
 
-/**
- * 从 VPN Gate API 的 CSV 正文构建落地节点池（解析 → 过滤 → 去重 → 排序 → 选点 → 命名）。
- * 过滤条件：.ovpn 可解码、TCP、remote 合法、内联 ca/cert/key 齐全；
- * 按 `host|port` 去重（保留 CSV 中先出现的）；最多保留 VPNGATE_MAX_NODES 个。
- * @param {string} csvText HTTP 响应正文
- * @returns {object[]} 带 name 的落地节点数组（可能为空）
- */
+/** Pool VPN Gate desde el CSV: parsear, filtrar TCP, deduplicar, ordenar, seleccionar y nombrar. */
 function buildVpnGatePool(csvText) {
     const rows = parseVpnGateCsv(csvText);
     const seen = new Set();
@@ -3562,9 +2605,9 @@ function buildVpnGatePool(csvText) {
             ...parsed,
             hostName,
             countryShort: String(fields[6] === null || fields[6] === undefined ? "" : fields[6]).trim(),
-            // CountryLong（上游英文国名，如 "Japan"）：中文名兜底时使用，仅在 Intl 不认识该代码时生效
+            // nombre en inglés del upstream, solo si Intl no conoce el código
             countryLong: String(fields[5] === null || fields[5] === undefined ? "" : fields[5]).trim(),
-            // 离线先验：public-vpn 前缀是机房（排后），其余视为家宽（排前）
+            // public-vpn = centro de datos (va después); el resto, residencial
             classRank: /^public-vpn/i.test(hostName) ? 1 : 0,
             score: toFiniteNumber(fields[2]),
             speed: toFiniteNumber(fields[4]),
@@ -3575,19 +2618,11 @@ function buildVpnGatePool(csvText) {
     return nameVpnGateNodes(selectVpnGateNodes(nodes, VPNGATE_MAX_NODES));
 }
 
-/**
- * 校验一条落地节点是否还能用于渲染（KV 里可能存着旧版本 / 损坏数据）。
- * name 必须是当前展示命名格式（`🇯🇵 日本-住宅-1`）或旧版纯代码命名（`JP住宅-1`，仅用于库存迁移：
- * vpnGateStockNodes 会把旧名节点交给 nameVpnGateNodes 统一改成当前展示名）；更早的 `VPNGate-JP-1`
- * 以及任何非上述格式（含无空格展示名 `🇯🇵日本-住宅-1`）一律判不可用。
- * @param {unknown} node 待校验对象
- * @returns {boolean}
- */
+/** ¿Sigue siendo válido un nodo guardado en KV? Nombre en español. */
 function isValidVpnGateNode(node) {
-    if (!node || typeof node !== "object") return false; const rec = /** @type {Record<string, any>} */ (node); // 仅类型层面收窄为可索引对象，运行时判定不变
+    if (!node || typeof node !== "object") return false; const rec = /** @type {Record<string, any>} */ (node);
     if (typeof rec.name !== "string" || !rec.name) return false;
-    // 当前展示命名（带空格）或旧版纯代码命名（迁移兼容），两者都不匹配才丢弃
-    if (!VPNGATE_NAME_RE.test(rec.name) && !VPNGATE_LEGACY_NAME_RE.test(rec.name)) return false;
+    if (!VPNGATE_NAME_RE.test(rec.name)) return false;
     if (typeof rec.host !== "string" || !rec.host) return false;
     if (!Number.isInteger(rec.port) || rec.port < PORT_MIN || rec.port > PORT_MAX) return false;
     for (const field of ["ca", "cert", "key"]) {
@@ -3596,15 +2631,7 @@ function isValidVpnGateNode(node) {
     return true;
 }
 
-/**
- * 把一个落地节点渲染成 mihomo YAML 列表项（首字符为 "\n"，整体缩进 2 空格）。
- * 字段顺序固定：name / type / server / port / proto / dev / [cipher] / [data-ciphers] / [auth] /
- * ca / cert / key / [tls-*] / [key-direction] / [comp-lzo] / ping / ping-restart /
- * handshake-timeout / udp / remote-dns-resolve / dns / dialer-proxy。
- * 字符串值统一 JSON.stringify（双引号 + 转义，PEM 换行保留为 \n 转义）；可选字段缺省则省略。
- * @param {object} node 落地节点（需含 name / host / port / ca / cert / key）
- * @returns {string} YAML 列表项文本
- */
+/** Un nodo VPN Gate como ítem YAML de mihomo. */
 function renderVpnGateProxy(node) {
     const data = node && typeof node === "object" ? node : {};
     const asText = (v) => (typeof v === "string" ? v : "");
@@ -3619,7 +2646,7 @@ function renderVpnGateProxy(node) {
     const ciphers = Array.isArray(data.dataCiphers)
         ? data.dataCiphers.filter((c) => typeof c === "string" && c)
         : [];
-    // dev 正常是 tun / tap 这类简单词，直接裸写；含特殊字符时退回双引号避免破坏 YAML
+    // dev simple va tal cual; con símbolos raros, entre comillas
     const devLine = /^[A-Za-z0-9_-]+$/.test(dev) ? dev : JSON.stringify(dev);
 
     const lines = [
@@ -3639,7 +2666,7 @@ function renderVpnGateProxy(node) {
     lines.push(`    cert: ${JSON.stringify(asText(data.cert))}`);
     lines.push(`    key: ${JSON.stringify(asText(data.key))}`);
 
-    // TLS 静态密钥字段名走白名单（防止 KV 里的坏数据往 YAML 里注入任意键名）
+    // campos TLS solo de la lista blanca: nada de inyectar claves desde KV
     const tlsKind = asText(data.tlsKind);
     const tlsValue = asText(data.tlsValue);
     if (VPNGATE_TLS_KIND_ORDER.includes(tlsKind) && tlsValue) {
@@ -3658,20 +2685,11 @@ function renderVpnGateProxy(node) {
     return `\n${lines.join("\n")}`;
 }
 
-/**
- * 拉取 VPN Gate API 的 CSV 正文（6s 超时，仅 2xx 视为成功）。
- * 流式读取响应体并逐块累积成文本：
- *   - 正常读完：返回完整 CSV 正文（与 res.text() 等价）；
- *   - 超时 / 读流中断（含 AbortError）：不丢弃已收到的数据，截到最后一个换行符为止
- *     （丢弃末尾可能不完整的半行）后返回，使慢响应下仍能解析出住宅落地节点；
- *   - 未收到任何完整行、非 2xx、连接失败等：返回空串。
- * 不抛错。
- * @returns {Promise<string>} CSV 正文 / 已完整收到的行，或空串
- */
+/** Descarga el CSV de VPN Gate en streaming; si se corta, aprovecha las filas completas. */
 async function fetchVpnGateCsv() {
     const controller = new AbortController();
     const timer = setTimeout(() => {
-        try { controller.abort(); } catch { /* 忽略 */ }
+        try { controller.abort(); } catch { /* ignorar */ }
     }, VPNGATE_TIMEOUT_MS);
     try {
         const res = await fetch(VPNGATE_API_URL, {
@@ -3680,7 +2698,6 @@ async function fetchVpnGateCsv() {
             signal: controller.signal,
         });
         if (!res || !res.ok) return "";
-        // 无流式能力的环境（无 body / getReader）回退到一次性读取
         const reader = res.body && typeof res.body.getReader === "function" ? res.body.getReader() : null;
         if (!reader) return await res.text();
 
@@ -3692,12 +2709,10 @@ async function fetchVpnGateCsv() {
                 if (done) break;
                 if (value) text += decoder.decode(value, { stream: true });
             }
-            // 流正常结束：flush 解码器残留字节，返回完整正文
             text += decoder.decode();
             return text;
         } catch {
-            // 超时 / 读取中断：保留已完整收到的行（截到最后一个换行符，丢弃半行）
-            try { Promise.resolve(reader.cancel()).catch(() => { /* 忽略 */ }); } catch { /* 忽略 */ }
+            try { Promise.resolve(reader.cancel()).catch(() => { /* ignorar */ }); } catch { /* ignorar */ }
             const cut = text.lastIndexOf("\n");
             return cut >= 0 ? text.slice(0, cut) : "";
         }
@@ -3708,12 +2723,7 @@ async function fetchVpnGateCsv() {
     }
 }
 
-/**
- * 防御性归一：只留通过 isValidVpnGateNode 的节点，再按 `host|port` 去重（保留先出现）
- * 与 `name` 去重（保留先出现）。上游产出的数组本来就是合法且唯一的，这里主要挡 KV 脏数据。
- * @param {unknown} nodes 待归一的节点列表（KV 里的 nodes 可能不是数组）
- * @returns {object[]} 归一后的新数组（不改原对象）
- */
+/** Normaliza nodos guardados: fuera los inválidos y duplicados por host|puerto y nombre. */
 function normalizeVpnGateNodes(nodes) {
     if (!Array.isArray(nodes)) return [];
     const seenEndpoint = new Set();
@@ -3730,37 +2740,17 @@ function normalizeVpnGateNodes(nodes) {
     return out;
 }
 
-/**
- * 取 KV 里的落地节点库存（覆盖前库存）。混合损坏数据只丢坏节点，不整池作废；
- * 缺失 / nodes 非数组 / 读失败（kvJson 已吞错返回 null）→ 空库存。
- * 库存最多取 VPNGATE_MAX_NODES 个（防止外来脏数据把响应撑到 48 个以上）。
- * 旧版库存里的纯代码命名（如 `JP住宅-1`，v2 键上线早期写入）
- * 在这里经 nameVpnGateNodes 统一改成当前「国旗 + 空格 + 中文国名」展示名（`🇯🇵 日本-住宅-1`），
- * 因此上游失败只回退库存时也能立刻看到新名字。
- * @param {object|null} cached KV 里读到的 {at, nodes}
- * @returns {object[]} 可用库存节点数组（可能为空；name 已是新展示格式）
- */
+/** Inventario VPN Gate de KV; datos corruptos se descartan sin tumbar todo el pool. */
 function vpnGateStockNodes(cached) {
     if (!cached || !Array.isArray(cached.nodes)) return [];
     const stock = normalizeVpnGateNodes(cached.nodes).slice(0, VPNGATE_MAX_NODES);
     return nameVpnGateNodes(stock);
 }
 
-/**
- * 把覆盖前的 KV 库存与本次上游最新版合并成响应用的落地节点列表：
- *   - 先按顺序纳入库存节点（`host|port` 去重，同端点只留先出现的那条），位置即库存顺序；
- *   - 再遍历最新版：端点已存在 → 在原位置用最新版节点替换（保留位置、数据取新）；
- *     端点不存在 → 追加到末尾；
- *   - 最后统一走 nameVpnGateNodes 重新编号（按 `展示前缀(国旗 + 空格 + 中文名)|类别` 从 1 递增），
- *     因此「库存里已有 `🇯🇵 日本-住宅-1`」与「最新版新端点原名也叫 `🇯🇵 日本-住宅-1`」不会重名。
- * 结果只用于渲染响应（最多 48 个），绝不回写 KV（KV 里只存最新版原样 ≤24 个）。
- * @param {object[]} stock 覆盖前库存节点（来自 vpnGateStockNodes）
- * @param {object[]} fresh 本次上游最新版节点（来自 buildVpnGatePool，已校验）
- * @returns {object[]} 合并去重并重新命名后的节点数组（新对象，不改入参）
- */
+/** Mezcla inventario KV con la tanda nueva para responder (máx. 48); no se reescribe KV con la mezcla. */
 function mergeVpnGatePools(stock, fresh) {
     const merged = [];
-    const indexOf = new Map();   // `host|port` -> merged 中的下标
+    const indexOf = new Map();
     for (const node of normalizeVpnGateNodes(stock)) {
         const key = `${node.host}|${node.port}`;
         if (indexOf.has(key)) continue;
@@ -3771,7 +2761,7 @@ function mergeVpnGatePools(stock, fresh) {
         const key = `${node.host}|${node.port}`;
         const at = indexOf.get(key);
         if (at !== undefined) {
-            merged[at] = node;   // 同端点：原位置替换为最新版数据
+            merged[at] = node;
             continue;
         }
         indexOf.set(key, merged.length);
@@ -3780,33 +2770,19 @@ function mergeVpnGatePools(stock, fresh) {
     return nameVpnGateNodes(merged);
 }
 
-/** 节点名解析不出「国家代码 + 类别」时的兜底统计分组键（正常节点名不会落到这里）。 */
-const VPNGATE_STATS_UNKNOWN_GROUP = "未知";
+// grupo de estadísticas para nodos sin país/categoría reconocibles
+const VPNGATE_STATS_UNKNOWN_GROUP = "desconocido";
 
-/**
- * 统计落地节点按「国家代码 + 类别」分组后的数量（日志用的纯函数）。
- *
- * 分组键形如 `JP住宅` / `JP机房`（日志格式与展示名解耦：展示名带国旗和中文国名，统计仍用 ASCII 代码）：
- * 国家代码取节点 `countryShort`（缺失时从名字兜底），类别取 `classRank`（缺失时从名字兜底）；
- * 非对象 / null / 数组节点统一归入 `未知`；普通对象缺 `countryShort` 时会先从名字（旧命名前缀或国旗）兜底、仍无则落到 `XX`，
- * 缺 `classRank` 时从名字后缀兜底（默认 `住宅`），仅当拼出的分组键无法匹配 `国家代码+类别` 格式时才归入 `未知`。
- * 键顺序固定，保证同一次拉取的日志可读、可逐次比对：
- *   1) 合法分组按国家代码 ASCII 升序；
- *   2) 同一国家内 `住宅` 排在 `机房` 前；
- *   3) `未知` 排在所有合法分组之后。
- * 空节点列表（或非数组）返回 `{}`。
- * @param {object[]} nodes 最终下发的落地节点数组（读 countryShort / classRank，缺失时从 name 兜底）
- * @returns {Record<string, number>} 分组键 → 节点数（普通对象，键的插入顺序即排序后的顺序）
- */
+/** Cuenta nodos por país y categoría para el log. */
 function summarizeVpnGateNodeStats(nodes) {
     const list = Array.isArray(nodes) ? nodes : [];
-    const counts = new Map();   // 分组键 -> 节点数
-    const meta = new Map();     // 分组键 -> {unknown, cc, rank}（排序用元数据）
+    const counts = new Map();
+    const meta = new Map();
     for (const node of list) {
         const group = node && typeof node === "object" && !Array.isArray(node)
             ? `${vpnGateNodeCountryCode(node)}${vpnGateNodeLabel(node)}`
             : VPNGATE_STATS_UNKNOWN_GROUP;
-        const parts = /^([A-Z0-9]+)(住宅|机房)$/.exec(group);
+        const parts = /^([A-Z0-9]+)(residencial|centro de datos)$/.exec(group);
         const key = parts ? group : VPNGATE_STATS_UNKNOWN_GROUP;
         if (!meta.has(key)) {
             meta.set(key, parts
@@ -3837,22 +2813,7 @@ function summarizeVpnGateNodeStats(nodes) {
     return stats;
 }
 
-/**
- * 输出一条 VPN Gate 落地节点拉取统计日志（每次 loadVPNGatePool 调用恰好 1 条），形如：
- *   `[vpngate] {"kv":12,"upstream":24,"merged":30,"stats":{"JP住宅":5,"JP机房":2,"US住宅":3}}`
- *
- * 四个字段：
- *   - `kv`：本次从 KV 库存读取并归一化后的有效节点数（stock.length）；
- *   - `upstream`：本次从上游实际解析并入选的有效节点数（fresh.length；上游失败为 0）；
- *   - `merged`：库存与最新版合并去重后最终下发的节点数（回退库存时为库存数）；
- *   - `stats`：最终下发节点按「国家代码 + 类别」分组的计数（见 summarizeVpnGateNodeStats），空节点为 `{}`。
- * 日志只含数量与统计分组名，不含 token / 主机 / 端口 / 凭据 / PEM / UA。
- * 本函数永不抛错（内部 try/catch 静默忽略）：日志只是观测手段，绝不能影响订阅响应。
- * @param {number} kvCount KV 库存有效节点数（stock.length）
- * @param {number} upstreamCount 上游本次有效节点数（fresh.length）
- * @param {object[]} mergedNodes 最终返回的落地节点数组
- * @returns {void}
- */
+/** Un log [vpngate] por carga, solo con conteos: sin tokens, hosts ni credenciales. Nunca lanza. */
 function logVpnGatePoolStats(kvCount, upstreamCount, mergedNodes) {
     try {
         const nodes = Array.isArray(mergedNodes) ? mergedNodes : [];
@@ -3864,32 +2825,15 @@ function logVpnGatePoolStats(kvCount, upstreamCount, mergedNodes) {
         };
         console.log(`[vpngate] ${JSON.stringify(payload)}`);
     } catch {
-        // 序列化失败 / console 不可用：静默忽略，订阅照常返回
     }
 }
 
-/**
- * 取 VPN Gate 落地节点（每次 YAML 订阅：读 KV 库存 + 实时请求上游，上游成功就更新库存）。
- * 流程：
- *   1) 并行：`kvJson(env, KV_VPNGATE)` 直读 KV 库存（该键不在内存缓存白名单，见第 3.1 节）
- *      并只保留合法节点作为 stock；`fetchVpnGateCsv()` 拉上游 CSV（流式，失败返回 ""）；
- *   2) `buildVpnGatePool(csv)` 解析 → 过滤 → 去重 → 排序 → 选点（≤24）→ 命名，得 fresh；
- *   3) fresh 非空（上游成功）：**先** `kvPutJson` 把 fresh 原样写进 KV 覆盖旧库存
- *      （不设 expirationTtl：上游故障期间库存不会过期，直到下次成功覆写；写入的是 fresh
- *      而不是合并结果，避免 KV 越写越大），**再**返回 mergeVpnGatePools(stock, fresh)；
- *   4) fresh 为空（上游失败）：不写 / 不删 KV，直接返回 stock（至少还有库存可用）。
- * 无论走哪条分支，返回前都调用 logVpnGatePoolStats 输出且仅输出一条 `[vpngate] {json}` 统计日志
- * （KV 库存数 / 上游有效数 / 最终下发数 / 分组统计，见第 8.2 节）；日志失败静默忽略。
- * 永不抛错：任一步异常都退化为「只用当前已拿到的一半」（最坏返回 []）。
- * @param {object} env Worker 环境（需含 KV）
- * @returns {Promise<object[]>} 带 name 的落地节点数组（可能为空）
- */
+/** Carga el pool VPN Gate: inventario KV + upstream en paralelo; si el upstream va bien, actualiza KV. */
 async function loadVPNGatePool(env) {
     if (!ENABLE_VPNGATE) return []; // Endurecido: sin nodos VPN Gate en la suscripción.
-    // 1) 库存与上游并行；两步各自吞错，互不拖累
     const [cached, csv] = await Promise.all([
-        kvJson(env, KV_VPNGATE),      // 直读 KV（不在缓存白名单），失败返回 null
-        fetchVpnGateCsv(),            // 流式拉取，永远返回字符串
+        kvJson(env, KV_VPNGATE),
+        fetchVpnGateCsv(),
     ]);
     const stock = vpnGateStockNodes(cached);
 
@@ -3902,17 +2846,14 @@ async function loadVPNGatePool(env) {
         }
     }
 
-    // 4) 上游失败：不动 KV（不覆盖、不写空池），只用库存兜底
     if (!fresh.length) {
         logVpnGatePoolStats(stock.length, 0, stock);
         return stock;
     }
 
-    // 3) 上游成功：先把最新版原样写入库存（不设 TTL、不写合并结果），再合并下发
     try {
         await kvPutJson(env, KV_VPNGATE, { at: Date.now(), nodes: fresh });
     } catch {
-        // kvPutJson 本身已吞错；这里再兜一层，写失败不影响本次仍然下发合并结果
     }
     let merged;
     try {
@@ -3925,7 +2866,7 @@ async function loadVPNGatePool(env) {
 }
 
 /* ============================================================================
- * 9. 管理页静态反代
+ * 9. Panel de administración (proxy de archivos estáticos)
  * ========================================================================== */
 
 const MIME = {
@@ -3962,8 +2903,7 @@ async function serveAdminAsset(env, url) {
     if (!upstream.ok) return text(`El servidor de origen respondió ${upstream.status}`, upstream.status);
 
     const ext = file.split(".").pop().toLowerCase();
-    // 构造全新响应头：天然丢掉 raw 的 CSP / X-Content-Type-Options / X-Frame-Options /
-    // Content-Encoding / Content-Length，也不需要 ACAO（同源使用）。
+    // cabeceras nuevas: se descartan CSP y demás cabeceras del origen
     const headers = new Headers();
     headers.set("content-type", MIME[ext] || "application/octet-stream");
     headers.set("cache-control", "public, max-age=300, must-revalidate");
@@ -3971,7 +2911,7 @@ async function serveAdminAsset(env, url) {
 }
 
 /* ============================================================================
- * 10. 登录页（反代失败时回退内置页）
+ * 10. Página de login integrada (reserva si el panel no carga)
  * ========================================================================== */
 
 function fallbackLoginHtml() {
@@ -3983,7 +2923,7 @@ function fallbackLoginHtml() {
 <meta name="color-scheme" content="light dark">
 <title>Inicio de sesión de administrador · WARP.yaml</title>
 <script>
-/* 主题在绘制前确定，避免闪烁：缓存优先，首次加载跟随系统并立即写入缓存。 */
+/* Tema antes de pintar, para que no parpadee: caché primero, si no el del sistema. */
 (function () {
     "use strict";
     var KEY = "warp.theme";
@@ -3995,7 +2935,7 @@ function fallbackLoginHtml() {
         try { var v = window.localStorage.getItem(KEY); return isTheme(v) ? v : null; } catch (e) { return null; }
     }
     function writeStored(t) {
-        try { window.localStorage.setItem(KEY, t); } catch (e) { /* 缓存不可写 */ }
+        try { window.localStorage.setItem(KEY, t); } catch (e) { /* sin caché */ }
     }
     function systemTheme() { return media && media.matches ? "dark" : "light"; }
 
@@ -4089,7 +3029,7 @@ function fallbackLoginHtml() {
                 toggle.title = label;
                 try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
                 var len = input.value.length;
-                try { input.setSelectionRange(len, len); } catch (e) { /* 忽略 */ }
+                try { input.setSelectionRange(len, len); } catch (e) { /* ignorar */ }
             });
         }
 
@@ -4140,27 +3080,19 @@ function fallbackLoginHtml() {
         });
 
         if (window.matchMedia && window.matchMedia("(min-width: 721px)").matches) {
-            try { input.focus({ preventScroll: true }); } catch (e) { /* 忽略 */ }
+            try { input.focus({ preventScroll: true }); } catch (e) { /* ignorar */ }
         }
     }
 
-    /* ------------------------------ 页脚版本号 ------------------------------ */
+    /* ------------------------------ Versión en el pie ------------------------------ */
 
-    /* 兜底版本号：/version 拿不到合法版本号时统一显示它（向下兼容旧部署的兜底策略），
-       与页脚节点里的静态初始文本保持一致。 */
+    /* Versión de reserva si /version no devuelve una válida. */
     var DEFAULT_VERSION = "v1.0.0";
 
-    /* 本页的网络请求字面量只保留登录那一处，版本请求统一走这个别名。 */
+
     var request = (typeof window.fetch === "function") ? window.fetch.bind(window) : null;
 
-    /**
-     * 把三段式版本串（形如 "1.0.20261227160310"）压缩成可展示的短版本号：
-     * 前两段原样保留，第三段（时间戳）只取前 8 位数字，前面加 v。
-     * 例："1.0.20261227160310" -> "v1.0.20261227"。
-     * 正则刻意不用反斜杠转义写法（本文件里这段代码位于模板字符串内）。
-     * @param {*} raw 接口返回的 Version 值（期望是字符串）
-     * @returns {string} 合法时返回形如 "v1.0.20261227" 的文本；否则返回空串
-     */
+    /** Acorta «1.0.20261227160310» a «v1.0.20261227»; si no es válida, devuelve "". */
     function shortVersion(raw) {
         if (typeof raw !== "string") return "";
         var parts = /^([0-9]+)[.]([0-9]+)[.]([0-9]+)$/.exec(raw);
@@ -4170,25 +3102,15 @@ function fallbackLoginHtml() {
         return "v" + parts[1] + "." + parts[2] + "." + build.slice(0, 8);
     }
 
-    /**
-     * 写入页脚版本号文本节点：只写版本号本身（textContent），空值回落到兜底版本号。
-     * 版本号锚点里现在是「图标 + 版本文本」，只能写内层 #foot-version-text，
-     * 写锚点本身会把图标冲掉；该节点缺失时回落到锚点本身，保证版本号仍然可见。
-     */
+    /** Escribe la versión en el pie (solo el texto, sin tocar el icono). */
     function showVersion(text) {
         var node = document.getElementById("foot-version-text") || document.getElementById("foot-version");
         if (node) node.textContent = text || DEFAULT_VERSION;
     }
 
-    /**
-     * 读取公开版本接口（GET /version）刷新页脚版本号节点。
-     * 拿到合法版本号时显示压缩后的短版本号；其余一切情况（非 2xx / res.ok 为假 /
-     * json 解析失败 / body 为空 / Version 缺失、null、非字符串、格式非法 /
-     * 时间戳不足 8 位 / 网络拒绝 / 同步抛错）统一显示兜底版本号 v1.0.0，
-     * 不抛未捕获异常、不影响登录。
-     */
+    /** Lee GET /version y actualiza el pie; ante cualquier fallo muestra la de reserva. */
     function loadVersion() {
-        /* 先复位为兜底版本号，避免复用本函数时残留上一次的旧值。 */
+        /* Primero la de reserva, por si la petición falla. */
         showVersion(DEFAULT_VERSION);
         if (!request) return;
         try {
@@ -4202,11 +3124,11 @@ function fallbackLoginHtml() {
             }).then(function (body) {
                 showVersion(body ? shortVersion(body.Version) : "");
             }).catch(function () {
-                /* 网络异常：回落到兜底版本号 */
+                /* error de red: se queda la de reserva */
                 showVersion(DEFAULT_VERSION);
             });
         } catch (e) {
-            /* 同步抛错：回落到兜底版本号，不影响登录 */
+            /* error inesperado: no debe romper el login */
             showVersion(DEFAULT_VERSION);
         }
     }
@@ -4404,38 +3326,18 @@ html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
 }
 
 /* ============================================================================
- * 11. 接口实现
+ * 11. API
  * ========================================================================== */
 
-/* ------------------ 11.1 登录失败计数（isolate 级纯内存） ------------------
- *
- * 为什么不是 KV：公开 demo 模板会被扫，登录接口的失败计数全部落 KV 意味着攻击者
- * 可以靠爆破请求刷掉每日 KV 读写额度（免费额度 10 万次/天），把整个实例拖进 500。
- * 防爆破是「尽力而为」的附加防线，真正的安全底线是足够强的 ADMIN 密码，所以这里
- * 用 isolate 级内存计数：零 KV 读写、零网络开销。
- *
- * 语义
- *   - 按 IP（CF-Connecting-IP）计数，同一 IP 累计失败达到 LOGIN_FAIL_LIMIT（5）后，
- *     在窗口内一律 429，即使密码正确也拒绝（防爆破优先于认证）。
- *   - 滑动窗口：每次失败都把 expireAt 重置为 now + LOGIN_FAIL_TTL（600s），与旧 KV
- *     实现的 expirationTtl 每次写刷新语义一致。过期条目视为不存在，读取时顺手删。
- *   - 容量上限：CF 下攻击者可伪造大量来源 IP，因此条目数上限 LOGIN_FAIL_STORE_MAX
- *     （4096）。新增条目越界时先全量清理过期条目，仍越界则按 Map 插入顺序淘汰最旧。
- *   - 单 isolate：跨 isolate 不同步、实例重启即清空，只作为尽力限流。
- * ------------------------------------------------------------------------- */
+/* ------------------ 11.1 Fallos de login (memoria del isolate) ------------------
+ * Contador por IP en memoria, no en KV: es una defensa de mejor esfuerzo y la
+ * barrera real es una contraseña ADMIN fuerte. Al superar el límite se
+ * responde 429 aunque la contraseña sea correcta. */
 
-/**
- * 登录失败计数存储：ip -> { fails: number, expireAt: number }（expireAt 为绝对毫秒时间戳）。
- * 只在本 isolate 内有效，从不持久化，也从不同 KV 交换数据。
- * @type {Map<string, {fails: number, expireAt: number}>}
- */
+/** Contador de fallos por IP: { fails, expireAt }. Solo vive en este isolate. */
 const LOGIN_FAIL_STORE = new Map();
 
-/**
- * 全量清理已过期条目（惰性清理的批量版，只在容量越界时调用）。
- * @param {number} [now] 当前毫秒时间戳，默认 Date.now()
- * @returns {number} 被删除的条目数
- */
+/** Limpia entradas caducadas cuando el contador crece demasiado. */
 function sweepLoginFailures(now = Date.now()) {
     let removed = 0;
     for (const [ip, entry] of LOGIN_FAIL_STORE) {
@@ -4447,12 +3349,7 @@ function sweepLoginFailures(now = Date.now()) {
     return removed;
 }
 
-/**
- * 读取某 IP 当前失败次数：过期条目视为不存在并顺手删除（惰性清理）。
- * @param {string} ip 来源 IP
- * @param {number} [now] 当前毫秒时间戳，默认 Date.now()
- * @returns {number} 当前失败次数，无有效条目时为 0
- */
+/** Fallos actuales de una IP; lo caducado cuenta como cero. */
 function readLoginFailures(ip, now = Date.now()) {
     const entry = LOGIN_FAIL_STORE.get(ip);
     if (!entry) return 0;
@@ -4463,66 +3360,44 @@ function readLoginFailures(ip, now = Date.now()) {
     return entry.fails;
 }
 
-/**
- * 容量保护：条目数超过 LOGIN_FAIL_STORE_MAX 时，先全量清过期，再按插入顺序淘汰最旧条目。
- * @param {string} ip 当前正在写入的 IP（保护它不被刚插入就淘汰）
- */
+/** Tope de tamaño del contador: fuera caducados y luego los más viejos. */
 function enforceLoginFailStoreLimit(ip) {
     if (LOGIN_FAIL_STORE.size <= LOGIN_FAIL_STORE_MAX) return;
     sweepLoginFailures();
     while (LOGIN_FAIL_STORE.size > LOGIN_FAIL_STORE_MAX) {
         const oldest = LOGIN_FAIL_STORE.keys().next().value;
-        if (oldest === undefined || oldest === ip) break;   // 只剩当前条目时不再淘汰
+        if (oldest === undefined || oldest === ip) break;
         LOGIN_FAIL_STORE.delete(oldest);
     }
 }
 
-/**
- * 记一次登录失败：过期或缺失则插入新条目（fails = 1），否则原地递增。
- * 会在同一段同步代码里完成「取旧值 → 递增 → 写回」，因此并发请求不会丢计数。
- * 原地递增不改变 Map 的插入顺序，存活条目的淘汰顺序保持稳定。
- * @param {string} ip 来源 IP
- * @returns {number} 递增后的失败次数
- */
+/** Anota un fallo de login, de forma síncrona para no perder conteos concurrentes. */
 function recordLoginFailure(ip) {
     const now = Date.now();
     const expireAt = now + LOGIN_FAIL_TTL * 1000;
     const entry = LOGIN_FAIL_STORE.get(ip);
     if (entry && now < entry.expireAt) {
-        entry.fails += 1;                 // 原地更新，插入顺序不变
-        entry.expireAt = expireAt;        // 滑动窗口：每次失败都往后推 TTL
+        entry.fails += 1;
+        entry.expireAt = expireAt;
         return entry.fails;
     }
-    if (entry) LOGIN_FAIL_STORE.delete(ip);   // 过期条目按「不存在」处理，重新排到队尾
+    if (entry) LOGIN_FAIL_STORE.delete(ip);
     LOGIN_FAIL_STORE.set(ip, { fails: 1, expireAt });
     enforceLoginFailStoreLimit(ip);
     return 1;
 }
 
-/**
- * 清空整份登录失败计数（供测试 / 自检使用，HTTP 路由不调用）。
- * 等价于「重启 isolate」后的干净状态。
- * @returns {void}
- */
+/** Vacía el contador de fallos (para pruebas). */
 function clearLoginFailures() {
     LOGIN_FAIL_STORE.clear();
 }
 
-/**
- * POST /api/login：校验管理员密码，成功则下发会话 Cookie。
- * 防爆破计数全部走 isolate 级内存（第 11.1 节），此函数内不访问 env.KV。
- * @param {Request} request 原始请求
- * @param {object} env 环境绑定（仅用于 authKey 派生）
- * @param {string} host 请求主机名
- * @param {string} ua User-Agent
- * @returns {Promise<Response>}
- */
+/** POST /api/login: comprueba la contraseña y entrega la cookie de sesión. */
 async function handleLogin(request, env, host, ua) {
     if (request.method !== "POST") return json({ ok: false, error: "Usa POST" }, 405);
 
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
 
-    // 防爆破：先看失败次数（同步读内存，顺带惰性清理过期条目）
     if (readLoginFailures(ip) >= LOGIN_FAIL_LIMIT) {
         return json({ ok: false, error: "Demasiados intentos. Inténtalo de nuevo en 10 minutos." }, 429);
     }
@@ -4533,8 +3408,6 @@ async function handleLogin(request, env, host, ua) {
 
     const [candidateHash, expectHash] = await Promise.all([sha256Hex(password), sha256Hex(String(env.ADMIN || ""))]);
     if (!password || !safeEqual(candidateHash, expectHash)) {
-        // await request.json() 期间同 IP 的并发请求可能已经改过计数，这里重新取一次并判限。
-        // 下面整段（取计数 → 判限 → 递增写回）没有任何 await，JS 单线程下不会被别的请求穿插。
         if (readLoginFailures(ip) >= LOGIN_FAIL_LIMIT) {
             return json({ ok: false, error: "Demasiados intentos. Inténtalo de nuevo en 10 minutos." }, 429);
         }
@@ -4579,9 +3452,7 @@ async function handleSubToken(env, url, host, ua) {
 }
 
 async function handleSubTokenReset(env, url, host, ua) {
-    // 先取当前记录，确保新 token 与旧值不同（同一毫秒内连续重置也成立）
-    // readSubTokenRecord 直读 KV（token 不在内存缓存白名单），这里的 kvPutJson 也不需要
-    // 失效任何缓存：别的 isolate 下一次 /sub 直读 KV 就会拿到新 token，旧 token 立刻失效。
+    // token nuevo distinto del anterior; al leerse directo de KV, el viejo muere ya
     const previous = await readSubTokenRecord(env);
     const next = uniqueSubToken(env, host, ua, previous);
     await kvPutJson(env, KV_SUB_TOKEN, next);
@@ -4595,23 +3466,12 @@ async function handleKeys(env) {
     return json({ ok: true, wg: wg || null, masque: masque || null });
 }
 
-/**
- * 按请求 UA 判断是否为 Shadowrocket（小火箭）客户端。
- * 判定规则：UA 全小写后包含 "shadowrocket"（小火箭拉订阅时的 UA 含该词）。
- * 其它任何 UA（空 UA、浏览器、mihomo、curl 等）一律按 Clash/mihomo 订阅返回。
- * @param {string} ua 请求 User-Agent 原文（可为空串）
- * @returns {boolean} true 表示应返回 Shadowrocket 订阅正文
- */
+/** ¿El UA es de Shadowrocket? */
 function isShadowrocketUa(ua) {
     return String(ua === null || ua === undefined ? "" : ua).toLowerCase().includes("shadowrocket");
 }
 
-/**
- * 取访问者来源 IP（用于判断订阅请求是否来自 IPv6）。
- * 优先 Cloudflare 的 `CF-Connecting-IP`；本地/测试环境可回退 `X-Forwarded-For` 首项或 `X-Real-IP`。
- * @param {Request} request 访问请求
- * @returns {string} 来源 IP 文本（未知时为空串）
- */
+/** IP de origen del visitante (CF-Connecting-IP, con reservas locales). */
 function requestClientIp(request) {
     const headers = request && request.headers;
     if (!headers) return "";
@@ -4623,22 +3483,18 @@ function requestClientIp(request) {
     return real && real.trim() ? real.trim() : "";
 }
 
-/**
- * 是否为 IPv6 来源请求：来源 IP 是合法 IPv6 字面量即为 true；缺失 / IPv4 / 非法一律 false。
- * @param {Request} request 访问请求
- * @returns {boolean}
- */
+/** ¿La petición viene de una IPv6? */
 function isIpv6Request(request) {
     return isIpv6Address(requestClientIp(request));
 }
 
 async function handleSub(env, url, ua, includeIpv6 = false) {
     if (!env || !env.KV) return subNotFound();
-    // 必须先出现非空的 token 参数，才允许读取 KV，避免被爬虫爆破 KV 空间
+    // primero token no vacío, luego KV: que los rastreadores no gasten lecturas
     if (!url.searchParams.has("token")) return subNotFound();
     const token = url.searchParams.get("token") || "";
     if (!token) return subNotFound();
-    // 直读 KV 取当前 token（不走内存缓存）：重置后旧链接立刻 404，不受 300s 缓存影响
+    // token leído directo de KV, sin caché: el enlace viejo da 404 al instante
     const stored = await readSubToken(env);
     if (!stored || !safeEqual(token, stored)) return subNotFound();
 
@@ -4646,29 +3502,23 @@ async function handleSub(env, url, ua, includeIpv6 = false) {
     const masque = await kvJson(env, KV_MASQUE);
     if (!wg || !masque) return subNotFound();
 
-    // UA 分流：小火箭返回 wg:// / masque:// 链接的 Base64 列表；其余一律 mihomo YAML
+    // Por UA: Shadowrocket recibe enlaces Base64; el resto, YAML mihomo.
     const shadowrocket = isShadowrocketUa(ua);
     let body = "";
     try {
         if (shadowrocket) {
-            // 小火箭订阅不含落地节点：不请求 VPN Gate、也不读 / 不写 vpngate:pool:v2，
-            // 但同样实时拉一次 admin/ips.json 决定节点端点
             const endpoints = await resolveEndpoints(env, ua);
-            body = 生成Shadowrocket订阅(wg, masque, endpoints, includeIpv6);
+            body = buildShadowrocketSubscription(wg, masque, endpoints, includeIpv6);
         } else {
-            // YAML 订阅：并行取 VPN Gate 落地节点（库存 + 上游最新版合并）、在线端点配置与
-            // 链式落地节点（直读 KV）。三者都永不抛错：落地节点为空时「🏠 Selección de salida」只剩
-            // ["🚀 Selección de nodo"]；resolveEndpoints 失败时回退内置 CFG.endpoints；链式节点读失败
-            // 按空列表处理。订阅照常 200。
             const [vpnGateNodes, endpoints, chainNodes] = await Promise.all([
                 loadVPNGatePool(env),
                 resolveEndpoints(env, ua),
                 ENABLE_CHAIN_PROXIES ? readChainNodes(env) : Promise.resolve([]),
             ]);
-            body = 生成完整配置(wg, masque, vpnGateNodes, endpoints, includeIpv6, chainNodes);
+            body = buildMihomoSubscription(wg, masque, vpnGateNodes, endpoints, includeIpv6, chainNodes);
         }
     } catch {
-        // 凭证损坏同样不给提示，避免暴露内部状态
+        // credencial dañada: mismo 404 sin pistas
         return subNotFound();
     }
     if (shadowrocket) {
@@ -4686,62 +3536,34 @@ async function handleSub(env, url, ua, includeIpv6 = false) {
     });
 }
 
-/**
- * 公开统计接口（`/stats`，别名 `/api/stats`）：免鉴权、不读 KV、不写 KV。
- *
- * 实时解析本次请求的端点配置（内置 `CFG.endpoints` + 在线 `admin/ips.json` 合并，
- * 与 `/sub` 生成订阅时用的是同一套解析），输出 JSON：
- *   `{"ok":true,"AmneziaWG":60,"MASQUE_H2":14,"MASQUE_H3":28,"total":102}`
- * 字段名即协议原名（AmneziaWG / MASQUE_H2 / MASQUE_H3）为各协议节点数，`total` 为三者之和；
- * `application/json; charset=utf-8` + `Cache-Control: no-store`。
- * HEAD 返回同样的响应头但不带正文；其它方法由路由返回 405。
- * @param {object} env Worker 环境
- * @param {string} [method] 已大写的请求方法（GET / HEAD）
- * @param {string} [ua] 访问者请求的 User-Agent（原样透传给上游；空串则上游请求不设置 UA 头）
- * @returns {Promise<Response>} 统计响应（JSON；HEAD 无正文）
- */
+/** /stats público: sin autenticación y sin tocar KV, solo cuenta nodos. */
 async function handleStats(env, method = "GET", ua = "") {
     const endpoints = await resolveEndpoints(env, ua);
-    const stats = 统计节点数(endpoints);
+    const stats = countNodes(endpoints);
     if (method === "HEAD") return new Response(null, { status: 200, headers: JSON_HEADERS });
     return json(stats);
 }
 
 /* ============================================================================
- * 12. 链式代理落地节点（链式管理）
- *
- * 数据模型（KV chain:nodes:v1，JSON 数组，每次直读直写、不进内存缓存）：
- *   {id, name, protocol("socks5"|"http"|"https"), host, port(1..65535),
- *    username, password, source("custom"|"cm"), createdAt}
- *   - username/password 要么都填、要么都空（只填一个直接拒绝）；
- *   - 节点名全局唯一，且不得与保留名 / WARP 节点名 / VPN Gate 落地节点名形态冲突；
- *   - 同一 protocol + host + port + username 的代理只允许添加一次；
- *   - host 为 IPv6 时统一存**规范化形态**（见 normalizeChainHost：小写、去前导零、零段压缩），
- *     去重与验证凭据都按同一形态比较；读 KV 时 normalizeChainNode 会顺带把历史非规范写法归一；
- *   - 添加前必须通过代理可用性验证（经代理 CONNECT www.iplocate.io:443 后查询出口信息），
- *     或携带由 /api/check 签发且仍在有效期内的验证凭据（verifyToken，见 12.2）；
- *     source 只影响命名，不再决定是否跳过验证。
- * 订阅渲染：YAML 分支里渲染为 mihomo socks5 / http 节点（https => http + tls + skip-cert-verify +
- *   alpn: ["http/1.1"]，强制只协商 HTTP/1.1 以防客户端回落到 h2），
- *   均带 dialer-proxy: "🚀 Selección de nodo"；按 KV 数组顺序（默认添加顺序，PATCH /api/chain 可重排）排在
- *   VPN Gate 节点之前进入「🏠 Selección de salida」分组。
- *   小火箭订阅不含链式节点。
+ * 12. Proxies encadenados de salida (desactivados por defecto)
+ * Nodos socks5/http/https que saldrían a través de WARP. Validación estricta
+ * de campos y nombres; la lista vive en KV y se lee siempre directo.
  * ========================================================================== */
 
 const CHAIN_PROTOCOLS = ["socks5", "http", "https"];
 const CHAIN_SOURCE_CUSTOM = "custom";
 const CHAIN_SOURCE_CM = "cm";
 const CHAIN_DIALER_PROXY = "🚀 Selección de nodo";
-/** 节点名最大长度（防止异常超长名称把订阅撑爆）。 */
+// largo máximo del nombre de nodo
 const CHAIN_NAME_MAX_LEN = 120;
-/** 校验 / 连接常量（沿用 demo/check socks5.js 的取值）。 */
+// constantes de validación y conexión
 const CHAIN_CHECK_TIMEOUT_MS = 12000;
 const CHAIN_CONNECT_TIMEOUT_MS = 9999;
 const CHAIN_READ_TIMEOUT_MS = 8000;
 const CHAIN_MAX_RESPONSE_BYTES = 96 * 1024;
 const CHAIN_CHECK_TARGET_HOST = "www.iplocate.io";
 const CHAIN_CHECK_TARGET_PORT = 443;
-/** mihomo 内置策略组 / 保留名称（链式节点不得与之重名）。 */
+// nombres reservados de mihomo: un nodo no puede llamarse así
 const CHAIN_RESERVED_NAMES = new Set([
     "🚀 Selección de nodo",
     "⚡ Selección automática",
@@ -4752,34 +3574,26 @@ const CHAIN_RESERVED_NAMES = new Set([
     "PASS",
 ]);
 
-/** 正则元字符转义（只用于固定协议标签构造正则，天然安全）。 */
+/** Escapa texto para usarlo dentro de una regex. */
 function escapeRegExpText(text) {
     return String(text).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** WARP 节点名形态：<协议标签>-<序号>（uniqueNodeName 冲突时还会追加 -2 / -3 ...）。 */
+// forma de nombre WARP: <protocolo>-<número>
 const CHAIN_WARP_NAME_RE = new RegExp(
     "^(?:" + [PROTOCOL_AWG, PROTOCOL_H2, PROTOCOL_H3].map(escapeRegExpText).join("|") + ")(?:-\\d+)+$"
 );
 
-/** VPN Gate 落地节点名形态：以 -住宅-<n> / -机房-<n> 结尾。 */
-const CHAIN_VPNGATE_NAME_RE = /-(?:住宅|机房)-\d+$/;
+// forma de nombre VPN Gate: termina en -residencial-<n> o -centro de datos-<n> (o etiquetas viejas)
+const CHAIN_VPNGATE_NAME_RE = /-(?:residencial|centro de datos)-\d+$/;
 
-/**
- * 解析协议字段：统一小写并限定 socks5 / http / https。
- * @param {unknown} value 原始值
- * @returns {string} 合法协议，或空串表示非法
- */
+/** Protocolo válido: socks5, http o https. */
 function parseChainProtocol(value) {
     const text = typeof value === "string" ? value.trim().toLowerCase() : "";
     return CHAIN_PROTOCOLS.includes(text) ? text : "";
 }
 
-/**
- * 解析端口：只接受 1..65535 的整数（number 或纯数字字符串），其余返回 0。
- * @param {unknown} value 原始值
- * @returns {number} 合法端口，或 0 表示非法
- */
+/** Puerto válido 1..65535 o 0. */
 function parseChainPort(value) {
     if (typeof value === "number") {
         return Number.isInteger(value) && value >= PORT_MIN && value <= PORT_MAX ? value : 0;
@@ -4793,16 +3607,7 @@ function parseChainPort(value) {
     return 0;
 }
 
-/**
- * 归一化代理主机：去首尾空白、去 IPv6 方括号；只允许域名 / IPv4 / IPv6 字面量，拒绝空白与符号注入。
- * IPv6 统一返回**规范化形态**（小写、去前导零、最长零段压缩为 `::`，如 `2001:0DB8:0:0:0:0:0:1` → `2001:db8::1`、
- * `0:0:0:0:0:0:0:1` → `::1`），因此同一地址的不同写法会落到同一个字符串上，去重（`chainProxyKey`）与
- * 验证凭据（`chainVerifySigningString`）都按同一形态比较，无法再用等价写法绕过。
- * 读 KV 时 `normalizeChainNode` 复用本函数，历史遗留的非规范写法会被顺带归一。
- * 域名与 IPv4 原样返回（**不**套 URL 解析，避免域名被改写）。
- * @param {unknown} value 原始值
- * @returns {string} 归一化后的主机（IPv6 为规范形态），或空串表示非法
- */
+/** Host de proxy normalizado: dominio, IPv4 o IPv6; nada de símbolos raros. */
 function normalizeChainHost(value) {
     if (typeof value !== "string") return "";
     let host = value.trim();
@@ -4811,7 +3616,6 @@ function normalizeChainHost(value) {
     if (!host || host.length > 253) return "";
     if (!/^[A-Za-z0-9._:\-]+$/.test(host)) return "";
     if (host.includes(":")) {
-        // IPv6 必须能被解析（非法字面量直接拒绝），并取解析器给出的规范形态
         let canonical = "";
         try {
             const parsed = new URL(`http://[${host}]/`);
@@ -4826,12 +3630,7 @@ function normalizeChainHost(value) {
     return host;
 }
 
-/**
- * 归一化用户名 / 密码：要么都填、要么都空；用户名会 trim，密码保持原样（仅做长度保护）。
- * @param {unknown} usernameRaw 用户名原值
- * @param {unknown} passwordRaw 密码原值
- * @returns {{ok: boolean, username?: string, password?: string, error?: string}}
- */
+/** Usuario y contraseña: ambos o ninguno; la contraseña no se recorta. */
 function normalizeChainCredentials(usernameRaw, passwordRaw) {
     const username = typeof usernameRaw === "string" ? usernameRaw.trim() : "";
     const password = typeof passwordRaw === "string" ? passwordRaw : "";
@@ -4844,11 +3643,7 @@ function normalizeChainCredentials(usernameRaw, passwordRaw) {
     return { ok: true, username, password };
 }
 
-/**
- * 校验 /api/check 请求体里的代理字段。
- * @param {unknown} payload 请求体
- * @returns {{ok: boolean, proxy?: {protocol: string, host: string, port: number, username: string, password: string}, error?: string}}
- */
+/** Valida los campos de proxy de un cuerpo /api/check. */
 function parseChainProxyFields(payload) {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
         return { ok: false, error: "El cuerpo de la solicitud debe ser un objeto JSON" };
@@ -4867,15 +3662,7 @@ function parseChainProxyFields(payload) {
     };
 }
 
-/**
- * 校验 POST /api/chain 请求体（在 parseChainProxyFields 基础上加 source 与名称规则）。
- * source 只影响命名（custom 用 name、cm 用 baseName 自动编号），不影响是否执行添加前验证；
- * 请求体里的 verifyToken 不在此校验，由 handleChainAdd 单独判定。
- * @param {unknown} payload 请求体
- * @returns {{ok: boolean, source?: string,
- *            proxy?: {protocol: string, host: string, port: number, username: string, password: string},
- *            input?: Record<string, any>, error?: string}}
- */
+/** Valida un alta POST /api/chain (campos + origen + nombre). */
 function parseChainAddPayload(payload) {
     const base = parseChainProxyFields(payload);
     if (!base.ok) return base;
@@ -4907,11 +3694,7 @@ function parseChainAddPayload(payload) {
     return { ok: true, source, proxy: base.proxy, input: { ...base.proxy, baseName } };
 }
 
-/**
- * 仅按命名形态判断冲突（不看现有节点列表）：保留名 / WARP 节点名 / VPN Gate 节点名。
- * @param {string} name 节点名（已 trim）
- * @returns {string} 冲突原因；无冲突返回空串
- */
+/** Conflicto solo por la forma del nombre: reservados, WARP y VPN Gate. */
 function chainNameShapeConflict(name) {
     const text = typeof name === "string" ? name.trim() : "";
     if (!text) return "El nombre del nodo no puede estar vacío";
@@ -4920,17 +3703,12 @@ function chainNameShapeConflict(name) {
         return "El nombre del nodo entra en conflicto con la regla de nombres de nodos WARP (no puede tener la forma <protocolo>-<número>)";
     }
     if (CHAIN_VPNGATE_NAME_RE.test(text)) {
-        return "El nombre del nodo entra en conflicto con la regla de nombres de nodos de salida de VPN Gate (no puede terminar en -住宅-<número> ni en -机房-<número>)";
+        return "El nombre del nodo entra en conflicto con la regla de nombres de nodos de salida de VPN Gate (no puede terminar en -residencial-<número> ni en -centro de datos-<número>)";
     }
     return "";
 }
 
-/**
- * 判断一个节点名能否添加到当前链式节点列表：形态冲突或与现有节点重名都拒绝。
- * @param {string} name 待检查名称
- * @param {object[]} nodes 现有链式节点列表
- * @returns {string} 冲突原因；可用返回空串
- */
+/** ¿Se puede añadir este nombre a la lista actual? Devuelve el motivo si no. */
 function chainNameConflictReason(name, nodes) {
     const text = typeof name === "string" ? name.trim() : "";
     const shape = chainNameShapeConflict(text);
@@ -4944,16 +3722,7 @@ function chainNameConflictReason(name, nodes) {
     return "";
 }
 
-/**
- * 为 CM 代理池的自动命名计算下一个可用序号名：<baseName>-<n>。
- * 规则：扫描所有现有链式节点里形如 `<baseName>-<正整数>` 的名字取最大序号 +1；
- * 没有同前缀节点从 -1 开始；空洞不复用（有 -1、-3 时新增 -4）；
- * 同名无后缀不占序号，但最终名字不得与任何已有节点名 / 保留命名冲突（冲突则继续递增）。
- * 用字符串前缀比较而非动态拼接未转义正则，baseName 含 emoji / 中文 / 连字符都安全。
- * @param {object[]} nodes 现有链式节点列表
- * @param {string} baseName 基础名（如 "🇺🇸 美国-HTTP"）
- * @returns {string} 可用节点名；无法分配时返回空串
- */
+/** Siguiente nombre libre tipo <base>-<n> para altas automáticas. */
 function nextChainNodeName(nodes, baseName) {
     const base = typeof baseName === "string" ? baseName.trim() : "";
     if (!base) return "";
@@ -4977,11 +3746,7 @@ function nextChainNodeName(nodes, baseName) {
     return "";
 }
 
-/**
- * 链式代理去重键：protocol + host(小写) + port + username。
- * @param {{protocol?: string, host?: string, port?: number, username?: string}} proxy 代理字段
- * @returns {string} 去重键
- */
+/** Clave de deduplicación: protocolo + host + puerto + usuario. */
 function chainProxyKey(proxy) {
     const protocol = String(proxy && proxy.protocol ? proxy.protocol : "").trim().toLowerCase();
     const host = String(proxy && proxy.host ? proxy.host : "").trim().toLowerCase();
@@ -4990,12 +3755,7 @@ function chainProxyKey(proxy) {
     return `${protocol}|${host}|${port}|${username}`;
 }
 
-/**
- * 在现有链式节点里查找同 protocol + host + port + username 的节点。
- * @param {object[]} nodes 现有链式节点列表
- * @param {{protocol: string, host: string, port: number, username: string}} proxy 待查代理
- * @returns {object|null} 命中的节点，或 null
- */
+/** Busca un nodo igual por protocolo, host, puerto y usuario. */
 function findDuplicateChainNode(nodes, proxy) {
     const list = Array.isArray(nodes) ? nodes : [];
     const key = chainProxyKey(proxy);
@@ -5005,12 +3765,7 @@ function findDuplicateChainNode(nodes, proxy) {
     return null;
 }
 
-/**
- * 把 KV / 请求里的原始对象归一化成链式节点；非法字段返回 null（读 KV 时用于丢弃脏数据）。
- * @param {unknown} raw 原始对象
- * @returns {{id: string, name: string, protocol: string, host: string, port: number,
- *            username: string, password: string, source: string, createdAt: number}|null}
- */
+/** Normaliza un objeto crudo a nodo encadenado; null si no vale. */
 function normalizeChainNode(raw) {
     if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const rec = /** @type {Record<string, any>} */ (raw);
@@ -5040,14 +3795,13 @@ function normalizeChainNode(raw) {
     };
 }
 
-/** 生成链式节点 id（crypto.randomUUID 优先，运行环境不支持时回退随机 hex）。 */
+/** Id nuevo de nodo encadenado. */
 function newChainNodeId() {
     try {
         if (typeof crypto !== "undefined" && crypto && typeof crypto.randomUUID === "function") {
             return crypto.randomUUID();
         }
     } catch {
-        /* 回退随机 hex */
     }
     const bytes = randomBytes(16);
     let hex = "";
@@ -5055,12 +3809,7 @@ function newChainNodeId() {
     return `chain-${hex}`;
 }
 
-/**
- * 直读链式节点列表（KV chain:nodes:v1，不走内存缓存）。
- * KV 缺失 / JSON 损坏 / 读失败 / 非数组一律返回 []；数组内非法节点逐条丢弃。
- * @param {object} env Worker 环境
- * @returns {Promise<object[]>} 链式节点数组（KV 数组顺序，默认添加顺序，可由 PATCH /api/chain 重排）
- */
+/** Lee la lista de proxies encadenados de KV; ante cualquier problema, lista vacía. */
 async function readChainNodes(env) {
     if (!env || !env.KV) return [];
     let raw = null;
@@ -5085,16 +3834,7 @@ async function readChainNodes(env) {
     return out;
 }
 
-/**
- * 写路径专用：读取链式节点列表并严格区分「KV 读失败 / 数据损坏」与「空列表」。
- * 只读路径（GET /api/chain、/sub 渲染）继续用容错的 readChainNodes；写路径（添加 / 删除 / 重排）
- * 绝不能把读失败或损坏的 KV 当成空数组回写，否则会覆盖 / 清空存量节点。
- * 规则：键不存在 → {ok:true, nodes:[]}；KV.get 抛错 → {ok:false}；JSON 非法 / 非数组 → {ok:false}；
- * 数组内存在无法通过 normalizeChainNode 的条目 → {ok:false}（拒绝写入：若像只读路径那样静默过滤，
- * 后续整表回写会把损坏条目永久删掉，与「数据损坏时拒绝写入」的约定相悖）。
- * @param {object} env Worker 环境
- * @returns {Promise<{ok: boolean, nodes?: object[], error?: string}>}
- */
+/** Lectura estricta para escribir: distingue KV caído/corrupto de lista vacía, para no pisar datos. */
 async function loadChainNodesForWrite(env) {
     if (!env || !env.KV) return { ok: false, error: "El espacio de nombres KV no está vinculado" };
     let raw = null;
@@ -5127,12 +3867,7 @@ async function loadChainNodesForWrite(env) {
     return { ok: true, nodes };
 }
 
-/**
- * 直写链式节点列表到 KV（不进内存缓存，写后立即生效）。
- * @param {object} env Worker 环境
- * @param {object[]} nodes 链式节点数组
- * @returns {Promise<boolean>} 是否写入成功
- */
+/** Escribe la lista en KV, directo y sin caché. */
 async function writeChainNodes(env, nodes) {
     try {
         await env.KV.put(KV_CHAIN, JSON.stringify(Array.isArray(nodes) ? nodes : []));
@@ -5142,18 +3877,7 @@ async function writeChainNodes(env, nodes) {
     }
 }
 
-/**
- * isolate 级写互斥：把「读列表 → 计算名称 / 查重 → 写 KV」串成 Promise 链，
- * 避免同一 isolate 内并发添加时出现重名或后写覆盖先写。不同 isolate 之间的并发
- * 仍由 KV 最终一致语义兜底（单管理员低频操作，可接受）。
- *
- * 注意：链式写路径是「直读整表 → 修改 → 整表写回」，队列只保证**同一 isolate 内**串行；
- * 不同 isolate 的并发写存在极低概率互相覆盖（后写覆盖先写）。单管理员低频操作下可接受，
- * 若需要强一致需改用 Durable Object 或按节点分键存储。
- * @template T
- * @param {() => Promise<T>} fn 临界区逻辑
- * @returns {Promise<T>}
- */
+/** Serializa las escrituras dentro del isolate para no duplicar nombres ni pisarse. */
 let chainWriteQueue = Promise.resolve();
 function withChainLock(fn) {
     const run = chainWriteQueue.then(fn, fn);
@@ -5162,25 +3886,17 @@ function withChainLock(fn) {
 }
 
 /* ---------------------------------------------------------------------------
- * 12.0 验证凭据（verifyToken）
- *
- * 目的：让「面板里刚刚验证通过」的条目在添加时免于重复发一次 12 秒的代理验证，
- *       但**不能**让客户端凭一个字段就跳过验证（source 完全由客户端控制）。
- * 做法：/api/check 验证成功时用 ADMIN 派生密钥签发一个短期凭据，绑定
- *       协议 | 地址 | 端口 | 用户名 | 密码 与过期时间；POST /api/chain 携带该凭据且
- *       校验通过（未过期、未超长、签名匹配）才免验证，否则一律由后端重新验证。
+ * 12.0 Credencial de verificación (verifyToken)
+ * Prueba firmada de que un proxy ya se verificó; vale 15 minutos y evita
+ * repetir la comprobación al añadirlo. Sin credencial válida, se reverifica.
  * ------------------------------------------------------------------------- */
 
-/** 验证凭据有效期（15 分钟）。 */
+// vigencia de la credencial: 15 minutos
 const CHAIN_VERIFY_TOKEN_TTL_MS = 15 * 60 * 1000;
-/** 签名域标签（与其它用途的 HMAC 隔离）。 */
+// etiqueta de dominio para firmar (separa este uso de otros HMAC)
 const CHAIN_VERIFY_SIGN_DOMAIN = "chain-verify-v1";
 
-/**
- * 由 ADMIN 派生验证凭据的 HMAC-SHA256 密钥。
- * @param {object} env Worker 环境（需含 ADMIN）
- * @returns {Promise<CryptoKey|null>} 密钥；env / ADMIN 缺失或派生失败时返回 null
- */
+/** Clave HMAC derivada de ADMIN para firmar credenciales. */
 async function chainVerifyKey(env) {
     if (!env || env.ADMIN === undefined || env.ADMIN === null || String(env.ADMIN) === "") return null;
     try {
@@ -5196,17 +3912,7 @@ async function chainVerifyKey(env) {
     }
 }
 
-/**
- * 验证凭据的签名原文：域标签与各字段组成 JSON 数组后序列化。
- * 用 JSON 数组而非 `|` 拼接：用户名 / 密码允许包含任意字符（含 `|`），拼接会产生歧义——
- * 例如 username="a|b", password="c" 与 username="a", password="b|c" 会拼出同一串；
- * JSON.stringify 对字符串做转义并保留字段边界，不存在分隔符碰撞。
- * proxy 必须已由 parseChainProxyFields 归一化（host 已是规范形态），否则同一代理的
- * 不同写法会得到不同签名。
- * @param {{protocol: string, host: string, port: number, username: string, password: string}} proxy 代理字段
- * @param {number} exp 过期时间戳（毫秒）
- * @returns {string} 签名原文
- */
+/** Texto a firmar: JSON de campos, sin ambigüedad aunque haya símbolos raros. */
 function chainVerifySigningString(proxy, exp) {
     return JSON.stringify([
         CHAIN_VERIFY_SIGN_DOMAIN,
@@ -5219,13 +3925,7 @@ function chainVerifySigningString(proxy, exp) {
     ]);
 }
 
-/**
- * 为一个已通过验证的代理签发验证凭据（形如 `<exp>.<base64 签名>`）。
- * 任何异常 / 无密钥时返回空串——宁可没有凭据，让添加时回退为重新验证。
- * @param {object} env Worker 环境
- * @param {{protocol: string, host: string, port: number, username: string, password: string}} proxy 已归一化的代理字段
- * @returns {Promise<string>} 凭据文本，或空串表示签发失败
- */
+/** Emite una credencial para un proxy verificado; ante cualquier fallo, cadena vacía. */
 async function issueChainVerifyToken(env, proxy) {
     try {
         const key = await chainVerifyKey(env);
@@ -5238,14 +3938,7 @@ async function issueChainVerifyToken(env, proxy) {
     }
 }
 
-/**
- * 校验验证凭据：格式、有效期（未过期且不得超出 TTL + 60s 容差，防止伪造超长有效期）
- * 与签名（常数时间比较）。本函数绝不抛错，任何不满足都返回 false。
- * @param {object} env Worker 环境
- * @param {{protocol: string, host: string, port: number, username: string, password: string}} proxy 已归一化的代理字段
- * @param {string} token 凭据文本
- * @returns {Promise<boolean>} 是否有效
- */
+/** Valida formato, vigencia y firma en tiempo constante. Nunca lanza. */
 async function verifyChainVerifyToken(env, proxy, token) {
     try {
         if (typeof token !== "string") return false;
@@ -5276,15 +3969,7 @@ async function verifyChainVerifyToken(env, proxy, token) {
     }
 }
 
-/**
- * 把一个链式落地节点渲染成 mihomo YAML 列表项（首字符 "\n"，整体缩进 2 空格）。
- * 字段：name / type / server / port / [tls / skip-cert-verify / alpn] / [username / password] / dialer-proxy。
- * https 代理写成 http + tls: true + skip-cert-verify: true + alpn: ["http/1.1"]；
- *   alpn 强制限制为 http/1.1：落地代理是 HTTP/1.1 代理，客户端若协商到 h2 (HTTP/2) 会连不上；
- *   仅 https 分支输出 alpn，socks5 / http 节点不受影响。不写 udp 字段。
- * @param {object} node 链式节点（需含 name / protocol / host / port）
- * @returns {string} YAML 列表项文本
- */
+/** Un proxy encadenado como ítem YAML de mihomo. */
 function renderChainProxy(node) {
     const name = JSON.stringify(String(node.name));
     const protocol = node.protocol;
@@ -5298,7 +3983,7 @@ function renderChainProxy(node) {
     if (protocol === "https") {
         lines.push("    tls: true");
         lines.push("    skip-cert-verify: true");
-        // 强制 ALPN 只协商 http/1.1：落地代理本身是 HTTP/1.1 代理，回落到 h2 会连不上。
+        // ALPN solo http/1.1: es un proxy HTTP, h2 no conectaría
         lines.push('    alpn: ["http/1.1"]');
     }
     if (node.username && node.password) {
@@ -5310,20 +3995,16 @@ function renderChainProxy(node) {
 }
 
 /* ---------------------------------------------------------------------------
- * 12.1 代理可用性验证（移植自 demo/check socks5.js，只保留 socks5 / http / https）
- * 流程：经代理 CONNECT www.iplocate.io:443 → TlsClient 握手 → GET /api/lookup → 解析出口信息。
- * 说明：
- *   - TlsClient 的 acceptCertificate 只检查证书非空、记录 sawCert，不校验证书链
- *     （链式代理均为管理员自有 / 可信来源，此处不校验证书链为有意取舍：最坏只影响可用性判定与出口信息展示，不传输敏感数据）；
- *   - https 代理连接时显式传 insecure: true（跳过证书校验），避免自签 / 过期证书导致不可用；
- *   - 错误文案只保留可读原因，不回传用户名 / 密码等凭据。
+ * 12.1 Comprobación de proxies (socks5 / http / https)
+ * Conecta a través del proxy y consulta la IP de salida. Los errores que se
+ * muestran van limpios: sin credenciales y con largo limitado.
  * ------------------------------------------------------------------------- */
 
-/** 文本编解码器（TLS 与代理连接共用）。 */
+// codificadores de texto compartidos
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder();
 
-/** 把各种二进制形态统一成 Uint8Array。 */
+/** Cualquier forma binaria a Uint8Array. */
 function toUint8Array(data) {
     if (data instanceof Uint8Array) return data;
     if (data instanceof ArrayBuffer) return new Uint8Array(data);
@@ -5332,7 +4013,7 @@ function toUint8Array(data) {
     return new Uint8Array(data);
 }
 
-/** 取二进制数据的字节长度（空值返回 0）。 */
+/** Largo en bytes; vacío = 0. */
 function dataLength(data) {
     if (!data) return 0;
     if (typeof data.byteLength === "number") return data.byteLength;
@@ -5340,13 +4021,13 @@ function dataLength(data) {
     return 0;
 }
 
-/** 去掉 IPv6 方括号。 */
+/** Quita los corchetes de una IPv6. */
 function stripIPv6Brackets(hostname) {
     const host = String(hostname === null || hostname === undefined ? "" : hostname).trim();
     return host.startsWith("[") && host.endsWith("]") ? host.slice(1, -1) : host;
 }
 
-/** 是否为点分十进制 IPv4。 */
+/** ¿Es una IPv4 con puntos? */
 function isIPv4Host(value) {
     const parts = String(value || "").split(".");
     return parts.length === 4 && parts.every((part) => {
@@ -5356,7 +4037,7 @@ function isIPv4Host(value) {
     });
 }
 
-/** 是否为 IP 字面量（IPv4 或可被 URL 解析的 IPv6）。 */
+/** ¿Es una IP literal (IPv4 o IPv6)? */
 function isIPHostname(hostname) {
     const host = stripIPv6Brackets(hostname);
     if (isIPv4Host(host)) return true;
@@ -5369,14 +4050,7 @@ function isIPHostname(hostname) {
     }
 }
 
-/**
- * 给 Promise 加超时（超时抛带 message 的 Error，原 Promise 仍在后台但结果被丢弃）。
- * @template T
- * @param {Promise<T>} promise 原 Promise
- * @param {number} timeoutMs 超时毫秒
- * @param {string} message 超时错误文案
- * @returns {Promise<T>}
- */
+/** Promesa con tiempo límite. */
 async function withChainTimeout(promise, timeoutMs, message) {
     let timer = null;
     try {
@@ -5391,7 +4065,7 @@ async function withChainTimeout(promise, timeoutMs, message) {
     }
 }
 
-/** 在缓冲区里找 HTTP 头结束位置（\r\n\r\n 之后的下标）；找不到返回 -1。 */
+/** Fin de las cabeceras HTTP en un buffer, o -1. */
 function indexOfHeaderEnd(buffer) {
     for (let i = 0; i < buffer.byteLength - 3; i += 1) {
         if (buffer[i] === 0x0d && buffer[i + 1] === 0x0a && buffer[i + 2] === 0x0d && buffer[i + 3] === 0x0a) {
@@ -5401,7 +4075,7 @@ function indexOfHeaderEnd(buffer) {
     return -1;
 }
 
-/** 文本的 UTF-8 Base64（避免 btoa 对非 Latin-1 字符抛错）。 */
+/** Base64 de texto UTF-8 sin que btoa proteste. */
 function base64OfText(text) {
     const bytes = textEncoder.encode(String(text));
     let binary = "";
@@ -5409,35 +4083,18 @@ function base64OfText(text) {
     return btoa(binary);
 }
 
-/** 生成代理 Basic 认证头（无认证返回空串）。 */
+/** Cabecera Basic de autenticación del proxy, o vacío. */
 function chainBasicAuthHeader(proxy) {
     if (!proxy.username || !proxy.password) return "";
     return `Proxy-Authorization: Basic ${base64OfText(`${proxy.username}:${proxy.password}`)}\r\n`;
 }
 
-/**
- * 建立到目标主机的 SOCKS5 隧道（RFC 1928，支持无认证与用户名 / 密码认证）。
- * TCP 是字节流：所有握手应答都按「长度精确读取」（带内部缓冲）重组，允许代理把应答拆成任意分片；
- * 若 CONNECT 应答之后缓冲里还有多余字节（代理提前发来的隧道数据），返回带前置缓冲的 readable，
- * 保证这些字节不会丢失（与 chainHttpConnect 的处理方式一致）。
- * @param {{host: string, port: number, username: string, password: string}} proxy 已归一化代理
- * @param {string} targetHost 目标主机（域名）
- * @param {number} targetPort 目标端口
- * @returns {Promise<any>} 隧道 socket（readable / writable / close）
- */
+/** Túnel SOCKS5 hasta el destino (RFC 1928, con o sin usuario/contraseña). */
 async function chainSocks5Connect(proxy, targetHost, targetPort) {
     const socket = connect({ hostname: stripIPv6Brackets(proxy.host), port: proxy.port });
     const writer = socket.writable.getWriter();
     const reader = socket.readable.getReader();
-    // 已读入但尚未消费的字节缓冲（分片重组 + CONNECT 应答后的残留隧道数据）
     let buffered = new Uint8Array(0);
-    /**
-     * 精确读取 count 个字节（不足时持续读；支持一次 read 返回多个/半个字段）。
-     * @param {number} count 需要的字节数
-     * @param {string} timeoutMessage 超时错误文案
-     * @param {string} closedMessage 连接提前关闭时的错误文案
-     * @returns {Promise<Uint8Array>}
-     */
     const readExact = async (count, timeoutMessage, closedMessage) => {
         while (buffered.byteLength < count) {
             const { done, value } = await withChainTimeout(reader.read(), CHAIN_CONNECT_TIMEOUT_MS, timeoutMessage);
@@ -5489,7 +4146,6 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
         ]);
         await writer.write(connectPacket);
 
-        // CONNECT 应答：VER REP RSV ATYP + BND.ADDR + BND.PORT，按 ATYP 决定后续长度
         const connectHead = await readExact(
             4,
             "Se agotó el tiempo de espera del CONNECT de SOCKS5",
@@ -5520,7 +4176,6 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
         writer.releaseLock();
         reader.releaseLock();
         if (buffered.byteLength > 0) {
-            // CONNECT 应答后已提前收到的隧道数据：通过包装的 readable 先输出，再透传 socket 可读流
             const leftover = buffered;
             const readable = new ReadableStream({
                 async start(controller) {
@@ -5535,14 +4190,14 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
                             }
                             controller.close();
                         } finally {
-                            try { tailReader.releaseLock(); } catch { /* 忽略 */ }
+                            try { tailReader.releaseLock(); } catch { /* ignorar */ }
                         }
                     } catch (error) {
-                        try { controller.error(error); } catch { /* 忽略 */ }
+                        try { controller.error(error); } catch { /* ignorar */ }
                     }
                 },
                 cancel() {
-                    try { socket.close(); } catch { /* 忽略 */ }
+                    try { socket.close(); } catch { /* ignorar */ }
                 },
             });
             return {
@@ -5553,23 +4208,14 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
         }
         return socket;
     } catch (error) {
-        try { writer.releaseLock(); } catch { /* 忽略 */ }
-        try { reader.releaseLock(); } catch { /* 忽略 */ }
-        try { socket.close(); } catch { /* 忽略 */ }
+        try { writer.releaseLock(); } catch { /* ignorar */ }
+        try { reader.releaseLock(); } catch { /* ignorar */ }
+        try { socket.close(); } catch { /* ignorar */ }
         throw error;
     }
 }
 
-/**
- * 通过 HTTP / HTTPS 代理建立到目标主机的 CONNECT 隧道。
- * secureProxy 为 true 时用 cloudflare:sockets 的 secureTransport 直连 TLS 代理（仅 httpConnect 旧路径用）。
- * 注意：当前检查流程里 https 代理走 chainHttpsConnect（TlsClient + skip cert verify），本函数只处理 http。
- * @param {{host: string, port: number, username: string, password: string}} proxy 已归一化代理
- * @param {string} targetHost 目标主机
- * @param {number} targetPort 目标端口
- * @param {boolean} [secureProxy] 是否以 TLS 连接代理
- * @returns {Promise<any>} 隧道（readable / writable / close）
- */
+/** Túnel CONNECT por proxy HTTP/HTTPS. */
 async function chainHttpConnect(proxy, targetHost, targetPort, secureProxy = false) {
     const label = secureProxy ? "HTTPS" : "HTTP";
     const socket = secureProxy
@@ -5606,8 +4252,7 @@ async function chainHttpConnect(proxy, targetHost, targetPort, secureProxy = fal
         }
 
         reader.releaseLock();
-        // 某些 HTTP 代理会先回 200 再异步连接上游（就绪前可能丢弃紧随其后的客户端首包）。
-        // 这里让出极短窗口，避免立即发送的 TLS ClientHello 被这类代理吞掉；对正常代理无副作用。
+        // algunos proxies responden 200 antes de conectar: pequeña espera para no perder el primer paquete
         await new Promise((resolve) => setTimeout(resolve, 80));
         if (responseBuffer.byteLength > headerEndIndex) {
             const bufferedData = responseBuffer.slice(headerEndIndex);
@@ -5624,14 +4269,14 @@ async function chainHttpConnect(proxy, targetHost, targetPort, secureProxy = fal
                             }
                             controller.close();
                         } finally {
-                            try { bufferedReader.releaseLock(); } catch { /* 忽略 */ }
+                            try { bufferedReader.releaseLock(); } catch { /* ignorar */ }
                         }
                     } catch (error) {
                         controller.error(error);
                     }
                 },
                 cancel() {
-                    try { socket.close(); } catch { /* 忽略 */ }
+                    try { socket.close(); } catch { /* ignorar */ }
                 },
             });
             return {
@@ -5642,21 +4287,14 @@ async function chainHttpConnect(proxy, targetHost, targetPort, secureProxy = fal
         }
         return socket;
     } catch (error) {
-        try { writer.releaseLock(); } catch { /* 忽略 */ }
-        try { reader.releaseLock(); } catch { /* 忽略 */ }
-        try { socket.close(); } catch { /* 忽略 */ }
+        try { writer.releaseLock(); } catch { /* ignorar */ }
+        try { reader.releaseLock(); } catch { /* ignorar */ }
+        try { socket.close(); } catch { /* ignorar */ }
         throw error;
     }
 }
 
-/**
- * 通过 HTTPS 代理（TLS 隧道里的 HTTP CONNECT）建立到目标主机的隧道。
- * 代理侧 TLS 用 TlsClient（insecure: true，显式跳过证书校验；先 AES-GCM 优先，失败回退 ChaCha20）。
- * @param {{host: string, port: number, username: string, password: string}} proxy 已归一化代理
- * @param {string} targetHost 目标主机
- * @param {number} targetPort 目标端口
- * @returns {Promise<any>} 隧道（readable / writable / close）
- */
+/** Túnel CONNECT dentro de TLS hacia el proxy HTTPS. */
 async function chainHttpsConnect(proxy, targetHost, targetPort) {
     let tlsSocket = null;
     const proxyHost = stripIPv6Brackets(proxy.host);
@@ -5674,7 +4312,7 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
             await withChainTimeout(socket.handshake(), CHAIN_CHECK_TIMEOUT_MS, "Se agotó el tiempo de espera del handshake TLS con el proxy HTTPS");
             return socket;
         } catch (error) {
-            try { proxySocket.close(); } catch { /* 忽略 */ }
+            try { proxySocket.close(); } catch { /* ignorar */ }
             throw error;
         }
     };
@@ -5713,7 +4351,7 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
             ? responseBuffer.slice(headerEndIndex)
             : new Uint8Array(0);
         const close = () => {
-            try { tlsSocket.close(); } catch { /* 忽略 */ }
+            try { tlsSocket.close(); } catch { /* ignorar */ }
         };
         const readable = new ReadableStream({
             async start(controller) {
@@ -5726,7 +4364,7 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
                     }
                     controller.close();
                 } catch (error) {
-                    try { controller.error(error); } catch { /* 忽略 */ }
+                    try { controller.error(error); } catch { /* ignorar */ }
                 }
             },
             cancel() {
@@ -5746,12 +4384,12 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
         });
         return { readable, writable, close };
     } catch (error) {
-        try { tlsSocket?.close?.(); } catch { /* 忽略 */ }
+        try { tlsSocket?.close?.(); } catch { /* ignorar */ }
         throw error;
     }
 }
 
-/** 从 iplocate.io 返回的 JSON 里取第一个非空文本。 */
+/** Primer texto no vacío de un JSON de iplocate. */
 function chainFirstText() {
     for (let i = 0; i < arguments.length; i += 1) {
         const value = arguments[i];
@@ -5763,11 +4401,7 @@ function chainFirstText() {
     return "";
 }
 
-/**
- * 从 iplocate.io /api/lookup 的响应 JSON 提取出口信息（兼容扁平与 location 嵌套两种字段形态）。
- * @param {object|null} exit 解析后的 JSON
- * @returns {{ip: string|null, country: string|null, countryCode: string|null, city: string|null}}
- */
+/** IP y datos de salida desde la respuesta de iplocate. */
 function chainExitSummary(exit) {
     const obj = exit && typeof exit === "object" ? exit : {};
     const location = obj.location && typeof obj.location === "object" ? obj.location : {};
@@ -5784,7 +4418,7 @@ function chainExitSummary(exit) {
     };
 }
 
-/** 把验证异常整理成可读、脱敏（不含凭据）、限长的错误文案。 */
+/** Error de comprobación legible, sin credenciales y recortado. */
 function chainCheckErrorText(error) {
     let text = "";
     if (error && typeof error.message === "string") text = error.message;
@@ -5794,13 +4428,7 @@ function chainCheckErrorText(error) {
     return text.length > 180 ? `${text.slice(0, 180)}...` : text;
 }
 
-/**
- * 验证一个链式代理：经代理 CONNECT www.iplocate.io:443，TLS 握手后 GET /api/lookup 取出口信息。
- * 永不抛错：成功 / 失败都返回统一结构（失败时 ip/country/countryCode/city 为 null）。
- * @param {{protocol: string, host: string, port: number, username: string, password: string}} proxy 已归一化代理
- * @returns {Promise<{success: boolean, ip: string|null, country: string|null,
- *                    countryCode: string|null, city: string|null, responseTime: number, error: string|null}>}
- */
+/** Verifica un proxy de punta a punta y devuelve su salida. Nunca lanza. */
 async function checkChainProxy(proxy) {
     const startedAt = Date.now();
     let tunnel = null;
@@ -5890,7 +4518,7 @@ async function checkChainProxy(proxy) {
             summary = chainExitSummary(exit);
             if (!summary.ip) throw new Error("El /api/lookup del destino no devolvió ninguna dirección IP");
         } finally {
-            try { tlsSocket.close(); } catch { /* 忽略 */ }
+            try { tlsSocket.close(); } catch { /* ignorar */ }
         }
 
         return {
@@ -5913,23 +4541,15 @@ async function checkChainProxy(proxy) {
             error: chainCheckErrorText(error),
         };
     } finally {
-        try { tunnel?.close?.(); } catch { /* 忽略 */ }
+        try { tunnel?.close?.(); } catch { /* ignorar */ }
     }
 }
 
 /* ---------------------------------------------------------------------------
- * 12.2 API 处理函数（均在 /api/* 鉴权之后调用）
+ * 12.2 API de proxies encadenados (tras la autenticación de /api/*)
  * ------------------------------------------------------------------------- */
 
-/**
- * POST /api/check：验证一个代理的可用性与出口信息。
- * 请求体非法返回 400 {ok:false, error}；验证结果一律 HTTP 200（成功 / 失败看 success 字段）。
- * 验证成功时额外返回 `verifyToken`（绑定该代理字段的短期 HMAC 凭据，签发失败为空串），
- * 供 POST /api/chain 免重复验证使用。
- * @param {object} env Worker 环境
- * @param {Request} request 原始请求
- * @returns {Promise<Response>}
- */
+/** POST /api/check: verifica un proxy y devuelve su salida. */
 async function handleChainCheck(env, request) {
     let payload;
     try {
@@ -5947,26 +4567,13 @@ async function handleChainCheck(env, request) {
     return json(result);
 }
 
-/**
- * GET /api/chain：列出全部链式落地节点（含代理字段，仅管理员可见；前端不展示密码明文）。
- * @param {object} env Worker 环境
- * @returns {Promise<Response>}
- */
+/** GET /api/chain: lista los proxies (solo admin; la contraseña no se muestra). */
 async function handleChainList(env) {
     const nodes = await readChainNodes(env);
     return json({ ok: true, nodes });
 }
 
-/**
- * POST /api/chain：添加一个链式落地节点。
- * 顺序：校验字段 → 轻量查重（不发网络）→ 验证（携带有效 verifyToken 则免重复验证，否则后端重新验证）
- * → 互斥区重读 KV / 定名 / 查重 / 写入。
- * source 只影响命名（custom 用 name，cm 用 baseName 自动编号），**不再决定是否跳过验证**：
- * 没有 / 无效 / 过期的 verifyToken 一律由后端重新执行代理可用性验证。
- * @param {object} env Worker 环境
- * @param {Request} request 原始请求
- * @returns {Promise<Response>}
- */
+/** POST /api/chain: validar, deduplicar, verificar y guardar, en ese orden. */
 async function handleChainAdd(env, request) {
     let payload;
     try {
@@ -5980,8 +4587,6 @@ async function handleChainAdd(env, request) {
     const input = parsed.input;
     const isCustom = parsed.source === CHAIN_SOURCE_CUSTOM;
 
-    // 轻量预检：能立刻判定的冲突不必等 12 秒的代理验证；
-    // 同时先用写路径读取确认 KV 可读且数据合法（读失败 / 损坏时直接 500，绝不当空列表覆盖存量）
     const snapshotLoad = await loadChainNodesForWrite(env);
     if (!snapshotLoad.ok) return json({ ok: false, error: snapshotLoad.error || "No se pudieron leer los nodos en cadena" }, 500);
     const snapshot = snapshotLoad.nodes;
@@ -5995,8 +4600,6 @@ async function handleChainAdd(env, request) {
         return json({ ok: false, code: "NAME_CONFLICT", error: "El nombre generado a partir de baseName entra en conflicto con una regla de nombres reservados" }, 409);
     }
 
-    // 添加前验证：只有服务端签发且仍在有效期内的 verifyToken 才能免重复验证；
-    // 没有 / 无效 / 过期一律由后端重新验证（custom 与 cm 走同一段逻辑，source 不再是开关）
     const rawToken = typeof payload.verifyToken === "string" ? payload.verifyToken.trim() : "";
     let verified = false;
     if (rawToken && rawToken.length <= 512) {
@@ -6013,7 +4616,6 @@ async function handleChainAdd(env, request) {
         }
     }
 
-    // 临界区：重读 KV → 定名 / 查重 → 写入（同一 isolate 内串行，避免并发重名或覆盖）
     return await withChainLock(async () => {
         const loaded = await loadChainNodesForWrite(env);
         if (!loaded.ok) return json({ ok: false, error: loaded.error || "No se pudieron leer los nodos en cadena" }, 500);
@@ -6053,12 +4655,7 @@ async function handleChainAdd(env, request) {
     });
 }
 
-/**
- * DELETE /api/chain?id=<id>：删除指定链式落地节点。
- * @param {object} env Worker 环境
- * @param {URL} url 请求 URL
- * @returns {Promise<Response>}
- */
+/** DELETE /api/chain?id=...: borra un proxy. */
 async function handleChainDelete(env, url) {
     const id = String(url.searchParams.get("id") || "").trim();
     if (!id) return json({ ok: false, error: "Falta el parámetro id" }, 400);
@@ -6075,17 +4672,7 @@ async function handleChainDelete(env, url) {
     });
 }
 
-/**
- * PATCH /api/chain：按 `{order: [id, ...]}` 重排全部链式落地节点（写回 KV 数组顺序，
- * 订阅 YAML 直接按该顺序渲染 proxies 与「🏠 Selección de salida」）。
- * 校验：请求体必须是 JSON；`order` 必须是非空字符串数组、无重复，且与当前 KV 中的
- * 全部节点 id 集合完全一致（缺失 / 多余 / 未知 id 一律 409 `ORDER_MISMATCH`，不写 KV）。
- * 写路径同样走 isolate 互斥队列 + 写路径读取：KV 读失败或已有数据损坏返回 500 且不覆盖存量。
- * 空列表时只接受 `order: []`（返回 ok 但不写脏数据）。
- * @param {object} env Worker 环境
- * @param {Request} request 原始请求
- * @returns {Promise<Response>}
- */
+/** PATCH /api/chain: reordena la lista completa por ids. */
 async function handleChainReorder(env, request) {
     let payload;
     try {
@@ -6109,7 +4696,7 @@ async function handleChainReorder(env, request) {
         const byId = new Map();
         for (const node of nodes) {
             if (byId.has(node.id)) {
-                // KV 里出现重复 id（脏数据）：拒绝重排，避免丢掉其中一条或覆盖存量
+                // ids duplicados en KV: no reordenar, se perdería algún nodo
                 return json({ ok: false, code: "ORDER_MISMATCH", error: "Los datos de los nodos en cadena tienen id duplicados; se rechazó el reordenamiento" }, 500);
             }
             byId.set(node.id, node);
@@ -6144,10 +4731,10 @@ async function handleChainReorder(env, request) {
 }
 
 /* ---------------------------------------------------------------------------
- * 12.3 TLSClientMini（移植自 demo/check socks5.js 的 TlsClient，供 https 代理与目标 HTTPS 使用）
- * 支持 TLS 1.3（AES-128/256-GCM、ChaCha20-Poly1305）与 TLS 1.2（ECDHE），X25519 / P-256。
- * 证书：acceptCertificate 只检查非空并记录，不校验证书链（与 demo 行为一致）；
- *       https 代理调用时显式传 insecure: true（本实现下同样跳过）。
+ * 12.3 Cliente TLS mínimo (para proxies https)
+ * TLS 1.3 y 1.2 con X25519/P-256. OJO: no verifica la cadena de certificados;
+ * solo comprueba que el servidor presente uno. Sirve para comprobar proxies,
+ * no como cliente TLS general seguro.
  * ------------------------------------------------------------------------- */
 
 const TLS_VERSION_10 = 769;
@@ -6198,7 +4785,7 @@ const CIPHER_SUITES_BY_ID = new Map([
 const GROUPS_BY_ID = new Map([[29, "X25519"], [23, "P-256"]]);
 const SUPPORTED_SIGNATURE_ALGORITHMS = [2052, 2053, 2054, 1025, 1281, 1537, 1027, 1283, 1539];
 
-/** 用任意嵌套数组 / Uint8Array 拼接出 Uint8Array。 */
+/** Junta arrays y Uint8Array anidados en un Uint8Array. */
 function tlsBytes() {
     const flatten = (values) => Array.from(values).flatMap((value) => {
         if (value instanceof Uint8Array) return Array.from(value);
@@ -6211,7 +4798,7 @@ const uint16be = (value) => [(value >> 8) & 255, value & 255];
 const readUint16 = (buffer, offset) => (buffer[offset] << 8) | buffer[offset + 1];
 const readUint24 = (buffer, offset) => (buffer[offset] << 16) | (buffer[offset + 1] << 8) | buffer[offset + 2];
 
-/** 拼接若干 Uint8Array（空块自动跳过）。 */
+/** Concatena varios Uint8Array. */
 function concatBytes() {
     const list = Array.from(arguments).filter((chunk) => chunk && chunk.length > 0);
     const total = list.reduce((sum, chunk) => sum + chunk.length, 0);
@@ -6224,12 +4811,12 @@ function concatBytes() {
     return out;
 }
 
-/** 密码学安全随机字节。 */
+/** Bytes aleatorios seguros. */
 function randomBytes(length) {
     return crypto.getRandomValues(new Uint8Array(length));
 }
 
-/** 常数时间比较。 */
+/** Comparación en tiempo constante. */
 function constantTimeEqual(left, right) {
     if (!left || !right || left.length !== right.length) return false;
     let diff = 0;
@@ -6237,7 +4824,7 @@ function constantTimeEqual(left, right) {
     return diff === 0;
 }
 
-/** 哈希输出长度。 */
+/** Largo de salida de un hash. */
 function hashByteLength(hash) {
     if (hash === "SHA-512") return 64;
     if (hash === "SHA-384") return 48;
@@ -6250,7 +4837,7 @@ async function hmac(hash, key, data) {
     return new Uint8Array(await crypto.subtle.sign("HMAC", cryptoKey, data));
 }
 
-/** 摘要。 */
+/** Digest con WebCrypto. */
 async function digestBytes(hash, data) {
     return new Uint8Array(await crypto.subtle.digest(hash, data));
 }
@@ -6275,7 +4862,7 @@ async function hkdfExtract(hash, salt, inputKeyMaterial) {
     return hmac(hash, realSalt, inputKeyMaterial);
 }
 
-/** HKDF-Expand（TLS 1.3 的 HKDF-Expand-Label）。 */
+/** HKDF-Expand-Label de TLS 1.3. */
 async function hkdfExpandLabel(hash, secret, label, context, length) {
     const fullLabel = textEncoder.encode(`tls13 ${label}`);
     const info = tlsBytes(
@@ -6296,7 +4883,7 @@ async function hkdfExpandLabel(hash, secret, label, context, length) {
     return output.slice(0, length);
 }
 
-/** 生成 ECDH 密钥对与原始公钥。 */
+/** Par de claves ECDH y clave pública cruda. */
 async function generateKeyShare(group = "P-256") {
     const algorithm = group === "X25519" ? { name: "X25519" } : { name: "ECDH", namedCurve: group };
     const keyPair = /** @type {CryptoKeyPair} */ (await crypto.subtle.generateKey(algorithm, true, ["deriveBits"]));
@@ -6304,7 +4891,7 @@ async function generateKeyShare(group = "P-256") {
     return { keyPair, publicKeyRaw: new Uint8Array(publicKeyRaw) };
 }
 
-/** 派生共享密钥。 */
+/** Secreto compartido ECDH. */
 async function deriveSharedSecret(privateKey, peerPublicKey, group = "P-256") {
     const algorithm = group === "X25519" ? { name: "X25519" } : { name: "ECDH", namedCurve: group };
     const peerKey = await crypto.subtle.importKey("raw", peerPublicKey, algorithm, false, []);
@@ -6316,12 +4903,12 @@ async function deriveSharedSecret(privateKey, peerPublicKey, group = "P-256") {
     ));
 }
 
-/** 导入 AES-GCM 密钥。 */
+/** Importa una clave AES-GCM. */
 async function importAesGcmKey(key, usages) {
     return crypto.subtle.importKey("raw", key, { name: "AES-GCM" }, false, usages);
 }
 
-/** AES-GCM 加密。 */
+/** Cifra con AES-GCM. */
 async function aesGcmEncryptWithKey(cryptoKey, initializationVector, plaintext, additionalData) {
     return new Uint8Array(await crypto.subtle.encrypt(
         { name: "AES-GCM", iv: initializationVector, additionalData, tagLength: 128 },
@@ -6330,7 +4917,7 @@ async function aesGcmEncryptWithKey(cryptoKey, initializationVector, plaintext, 
     ));
 }
 
-/** AES-GCM 解密。 */
+/** Descifra con AES-GCM. */
 async function aesGcmDecryptWithKey(cryptoKey, initializationVector, ciphertext, additionalData) {
     return new Uint8Array(await crypto.subtle.decrypt(
         { name: "AES-GCM", iv: initializationVector, additionalData, tagLength: 128 },
@@ -6339,12 +4926,12 @@ async function aesGcmDecryptWithKey(cryptoKey, initializationVector, ciphertext,
     ));
 }
 
-/** 32 位循环左移。 */
+/** Rotación de 32 bits a la izquierda. */
 function rotateLeft32(value, bits) {
     return ((value << bits) | (value >>> (32 - bits))) >>> 0;
 }
 
-/** ChaCha20 四分之一轮函数。 */
+/** Cuarto de ronda ChaCha20. */
 function chachaQuarterRound(state, indexA, indexB, indexC, indexD) {
     state[indexA] = (state[indexA] + state[indexB]) >>> 0;
     state[indexD] = rotateLeft32(state[indexD] ^ state[indexA], 16);
@@ -6356,7 +4943,7 @@ function chachaQuarterRound(state, indexA, indexB, indexC, indexD) {
     state[indexB] = rotateLeft32(state[indexB] ^ state[indexC], 7);
 }
 
-/** ChaCha20 块函数（64 字节）。 */
+/** Bloque ChaCha20 de 64 bytes. */
 function chacha20Block(key, counter, nonce) {
     const state = new Uint32Array(16);
     state[0] = 1634760805;
@@ -6389,7 +4976,7 @@ function chacha20Block(key, counter, nonce) {
     return new Uint8Array(workingState.buffer.slice(0));
 }
 
-/** ChaCha20 流加密 / 解密。 */
+/** ChaCha20 cifrar/descifrar (es la misma operación). */
 function chacha20Xor(key, nonce, data) {
     const output = new Uint8Array(data.length);
     let counter = 1;
@@ -6465,7 +5052,7 @@ function poly1305Mac(key, message) {
     return tag;
 }
 
-/** ChaCha20-Poly1305 加密（返回 ciphertext + tag）。 */
+/** ChaCha20-Poly1305: devuelve texto cifrado + tag. */
 function chacha20Poly1305Encrypt(key, nonce, plaintext, additionalData) {
     const polyKey = chacha20Block(key, 0, nonce).slice(0, 32);
     const ciphertext = chacha20Xor(key, nonce, plaintext);
@@ -6481,7 +5068,7 @@ function chacha20Poly1305Encrypt(key, nonce, plaintext, additionalData) {
     return concatBytes(ciphertext, tag);
 }
 
-/** ChaCha20-Poly1305 解密（校验 tag）。 */
+/** ChaCha20-Poly1305: verifica el tag y descifra. */
 function chacha20Poly1305Decrypt(key, nonce, ciphertext, additionalData) {
     if (ciphertext.length < 16) throw new Error("Ciphertext too short");
     const tag = ciphertext.slice(-16);
@@ -6502,7 +5089,7 @@ function chacha20Poly1305Decrypt(key, nonce, ciphertext, additionalData) {
     return chacha20Xor(key, nonce, encryptedData);
 }
 
-/** 构造 TLS 记录。 */
+/** Construye un registro TLS. */
 function buildTlsRecord(contentType, fragment, version = TLS_VERSION_12) {
     const data = toUint8Array(fragment);
     const record = new Uint8Array(5 + data.byteLength);
@@ -6515,13 +5102,13 @@ function buildTlsRecord(contentType, fragment, version = TLS_VERSION_12) {
     return record;
 }
 
-/** 构造握手消息（1 字节类型 + 3 字节长度 + body）。 */
+/** Construye un mensaje de handshake. */
 function buildHandshakeMessage(handshakeType, body) {
     const length = body.length;
     return tlsBytes(handshakeType, [length >> 16 & 255, (length >> 8) & 255, length & 255], body);
 }
 
-/** TLS 记录解析器。 */
+/** Parser de registros TLS. */
 class TlsRecordParser {
     constructor() {
         this.buffer = new Uint8Array(0);
@@ -6544,7 +5131,7 @@ class TlsRecordParser {
     }
 }
 
-/** TLS 握手消息解析器。 */
+/** Parser de mensajes handshake. */
 class TlsHandshakeParser {
     constructor() {
         this.buffer = new Uint8Array(0);
@@ -6567,7 +5154,7 @@ class TlsHandshakeParser {
     }
 }
 
-/** 解析 ServerHello（含 supported_versions / key_share / ALPN 扩展）。 */
+/** Parsea ServerHello y sus extensiones. */
 function parseServerHello(body) {
     let offset = 0;
     const legacyVersion = readUint16(body, offset);
@@ -6625,7 +5212,7 @@ function parseServerHello(body) {
     };
 }
 
-/** 解析 TLS 1.2 ServerKeyExchange（ECDHE）。 */
+/** Parsea ServerKeyExchange de TLS 1.2. */
 function parseServerKeyExchange(body) {
     let offset = 1;
     const namedCurve = readUint16(body, offset);
@@ -6635,7 +5222,7 @@ function parseServerKeyExchange(body) {
     return { namedCurve, serverPublicKey: body.slice(offset, offset + keyLength) };
 }
 
-/** 从 Certificate 消息里取叶子证书（原始 DER）。 */
+/** Certificado hoja desde el mensaje Certificate. */
 function extractLeafCertificate(body, hasContext = 0) {
     let offset = 0;
     if (hasContext) {
@@ -6651,7 +5238,7 @@ function extractLeafCertificate(body, hasContext = 0) {
     return certificateLength ? body.slice(offset, offset + certificateLength) : null;
 }
 
-/** 解析 EncryptedExtensions（只取 ALPN）。 */
+/** Parsea EncryptedExtensions (solo ALPN). */
 function parseEncryptedExtensions(body) {
     const parsed = { alpn: null };
     let offset = 2;
@@ -6672,7 +5259,7 @@ function parseEncryptedExtensions(body) {
     return parsed;
 }
 
-/** 构造 ClientHello。 */
+/** Construye el ClientHello. */
 function buildClientHello(clientRandom, serverName, keyShares, {
     tls13: enableTls13 = true,
     tls12: enableTls12 = true,
@@ -6739,14 +5326,12 @@ function buildClientHello(clientRandom, serverName, keyShares, {
     );
 }
 
-/** 64 位大端序列号字节。 */
 const uint64be = (sequenceNumber) => {
     const bytes = new Uint8Array(8);
     new DataView(bytes.buffer).setBigUint64(0, sequenceNumber, false);
     return bytes;
 };
 
-/** 把序列号异或进 IV 末尾 8 字节（TLS 1.3 nonce）。 */
 const xorSequenceIntoIv = (initializationVector, sequenceNumber) => {
     const nonce = initializationVector.slice();
     const sequenceBytes = uint64be(sequenceNumber);
@@ -6756,17 +5341,12 @@ const xorSequenceIntoIv = (initializationVector, sequenceNumber) => {
     return nonce;
 };
 
-/** 由流量密钥派生 key / iv。 */
 const deriveTrafficKeys = (hash, secret, keyLen, ivLen) => Promise.all([
     hkdfExpandLabel(hash, secret, "key", EMPTY_BYTES, keyLen),
     hkdfExpandLabel(hash, secret, "iv", EMPTY_BYTES, ivLen),
 ]);
 
-/**
- * 极简 TLS 客户端（TLS 1.3 / 1.2）。socket 需提供 readable / writable / close。
- * options: {serverName, tls13, tls12, alpn, allowChacha, timeout, insecure}
- * 证书处理：acceptCertificate 只检查非空并记录，不校验证书链；insecure 仅标记调用方意图。
- */
+/** Cliente TLS mínimo 1.3/1.2 sobre un socket con readable/writable/close. */
 class TlsClient {
     constructor(socket, options = {}) {
         this.socket = socket;
@@ -6874,10 +5454,7 @@ class TlsClient {
         }, closedError);
     }
 
-    /**
-     * 接收并“接受”证书：只检查非空并记录 sawCert，不校验证书链。
-     * 本实现始终不校验证书链（与 demo 行为一致）；this.insecure 仅反映调用方意图。
-     */
+    /** Acepta el certificado sin verificar la cadena (ver aviso de la sección 12.3). */
     async acceptCertificate(certificate) {
         if (!certificate || !certificate.length) throw new Error("Empty certificate");
         this.sawCert = true;
@@ -7312,7 +5889,7 @@ class TlsClient {
 }
 
 /* ============================================================================
- * 14. 路由总入口
+ * 13. Entrada principal: rutas
  * ========================================================================== */
 
 export default {
@@ -7329,29 +5906,27 @@ export default {
                 return new Response(JSON.stringify({ Version: Version + "." + Number(String(Build).replace(/\D+/g, '')) }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
             }
 
-            /* ---- 订阅：唯一免鉴权但需要 token ---- */
+            /* ---- Suscripción: sin login, pero con token ---- */
             if (pathname === "/sub") {
                 if (method !== "GET" && method !== "HEAD") return subNotFound();
                 return await handleSub(env, url, ua, isIpv6Request(request));
             }
 
-            /* ---- 公开统计：免鉴权、不读 KV（必须排在 /api 前缀鉴权块之前） ---- */
+            /* ---- Estadísticas públicas: sin login y sin KV (antes que el bloque /api) ---- */
             if (pathname === "/stats" || pathname === "/api/stats") {
                 if (method !== "GET" && method !== "HEAD") return text("Usa GET", 405);
                 return await handleStats(env, method, ua);
             }
 
-            /* ---- 登录页 / ---- */
+            /* ---- Página de login ---- */
             if (pathname === "/" || pathname === "/index.html") {
                 if (method !== "GET" && method !== "HEAD") return text("Usa GET", 405);
-                // 已持有有效会话（Cookie / X-Auth-Key / Bearer 任一）时直接进面板，不再重复输入密码。
-                // 未配置 ADMIN（或 env 缺失）时没人能通过鉴权，照常展示登录页。
+                // con sesión válida se entra directo al panel
                 if (env && env.ADMIN && await requireAuth(request, env, host, ua)) {
                     return new Response(null, { status: 302, headers: LOGIN_REDIRECT_HEADERS });
                 }
                 const base = rawBase(env);
-                // 登录页本身一律 no-store（与内置回退页一致）：该 URL 的响应取决于请求方的会话状态，
-                // 一旦被浏览器缓存，60 秒内会绕过上面的 Cookie 校验，又看到登录页。
+                // no-store: la respuesta depende de la sesión
                 try {
                     const r = await fetch(`${base}/login.html`, { cf: { cacheEverything: true, cacheTtl: 300 } });
                     if (r.ok) {
@@ -7361,12 +5936,12 @@ export default {
                             headers: HTML_HEADERS,
                         });
                     }
-                } catch { /* 上游不可达 -> 用内置页 */ }
+                } catch { /* si el panel no carga, página integrada de reserva */ }
                 const fallback = fallbackLoginHtml();
                 return new Response(method === "HEAD" ? null : fallback, { status: 200, headers: HTML_HEADERS });
             }
 
-            /* ---- /admin：先鉴权，再重定向到 /admin/ ---- */
+            /* ---- /admin: primero autenticar, luego redirigir a /admin/ ---- */
             if (pathname === "/admin" || pathname.startsWith("/admin/")) {
                 if (!env || !env.ADMIN) return text("ADMIN no está configurado", 503);
                 if (!await requireAuth(request, env, host, ua)) {
@@ -7382,7 +5957,7 @@ export default {
                 return await serveAdminAsset(env, url);
             }
 
-            /* ---- /api 前缀 ---- */
+            /* ---- /api: todo con autenticación ---- */
             if (pathname === "/api" || pathname.startsWith("/api/")) {
                 if (!env || !env.ADMIN) return json({ ok: false, error: "ADMIN no está configurado" }, 503);
                 if (!env.KV) return json({ ok: false, error: "El espacio de nombres KV no está vinculado" }, 500);
@@ -7433,7 +6008,7 @@ export default {
                 return json({ ok: false, error: "Ruta de API desconocida" }, 404);
             }
 
-            /* ---- 其余 ---- */
+            /* ---- Resto: 404 ---- */
             return text("Not Found", 404);
         } catch (e) {
             if (e && e.code === "RATE_LIMITED") {
@@ -7446,25 +6021,20 @@ export default {
 
 import { connect } from "cloudflare:sockets";
 
-// 供本机自检脚本复用（不参与线上路由）
+// Exports para las pruebas locales; no forman parte de las rutas.
 export {
     md5,
-    生成完整配置,
+    buildMihomoSubscription,
     renderMihomoConfig,
     safeEqual,
-    // Shadowrocket（小火箭）订阅：供自检 / 测试复用，与 /sub 的 UA 分流共用同一份实现
-    生成Shadowrocket订阅,
-    生成Shadowrocket链接,
-    // 节点生成与端点解析：供自检脚本直接验证 IP / 端口导入能力
+    buildShadowrocketSubscription,
+    buildShadowrocketLink,
     GetAmneziaWG,
     GetMASQUEH3,
     GetMASQUEH2,
     parseEndpoint,
-    // KV 内存缓存：清空缓存（强制回源），供自检 / 测试复用
     clearKvCache,
-    // 登录失败计数（isolate 内存）：清空整份存储，供自检 / 测试复用
     clearLoginFailures,
-    // 链式落地节点：纯函数供自检 / 测试复用（路由入口仍走上面的默认导出）
     parseChainProxyFields,
     parseChainAddPayload,
     normalizeChainNode,
@@ -7476,7 +6046,6 @@ export {
     renderChainProxy,
     renderLandingProxies,
     normalizeProxyBlock,
-    // 链式落地节点验证凭据（verifyToken）签发 / 校验：供自检 / 测试复用
     issueChainVerifyToken,
     verifyChainVerifyToken,
 };
