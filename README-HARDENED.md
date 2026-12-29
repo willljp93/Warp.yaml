@@ -81,6 +81,27 @@ Shadowrocket, desplegada en tu propio Cloudflare Worker.
   IP de Cloudflare, no residencial: algunos sitios la bloquean.
 - El repo original no trae archivo de licencia; esta copia es para uso
   personal. No la redistribuyas como producto.
-- Sin verificar aún en producción: falta desplegar y probar el registro
-  directo contra `api.cloudflareclient.com` y la suscripción en un cliente
-  real (mihomo/Shadowrocket).
+- Verificado en producción el 2026-12-29: registro directo, panel en
+  español y suscripción importada en FlClash (Android) con salida WARP
+  por EE. UU.
+
+## Adaptación Cuba/EE. UU. (2026-12-29)
+
+La plantilla mihomo original venía pensada para China: DNS de Alibaba y
+Tencent (223.5.5.5, 119.29.29.29, AliDNS, doh.pub), dominios e IP de
+China directos y bloqueo de anuncios que cortaba subidas legítimas.
+Se adaptó al uso de William (datos móviles ETECSA en Cuba, o casa con
+salida NordVPN EE. UU. en el router):
+
+- DNS cifrado de Cloudflare y Google por IP (`https://1.1.1.1/dns-query`,
+  `https://8.8.8.8/dns-query`) con `respect-rules: true`: viaja por WARP.
+- Lo que va directo se resuelve con el DNS del sistema
+  (`direct-nameserver: system`): ETECSA en móvil, el router en casa,
+  para que los sitios `.cu` resuelvan como en Cuba.
+- Reglas sin conjuntos descargados: red local, `*.cu` e IP de Cuba
+  (`GEOIP,CU`) directos; todo lo demás por WARP. Sin `REJECT` de anuncios.
+- `fake-ip-filter` cubre STUN/TURN y NTP (llamadas y notas de voz).
+- Selección automática contra `cp.cloudflare.com`, cada 300 s, tolerancia
+  100 ms y `lazy: true`: menos saltos de nodo y menos gasto de datos.
+- MTU 1280 se mantiene: conservador para datos móviles y doble túnel
+  (WARP sobre NordVPN en casa).

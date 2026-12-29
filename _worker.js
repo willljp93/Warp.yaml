@@ -1477,7 +1477,7 @@ const MIHOMO_TEMPLATE = `
 mixed-port: 7890
 allow-lan: false
 mode: rule
-log-level: info
+log-level: warning
 ipv6: false
 # Reduce el error al medir la latencia: se usa el resultado de un mismo handshake y se evita la oscilación de urltest
 unified-delay: true
@@ -1497,55 +1497,57 @@ profile:
   store-fake-ip: true
 
 # ---------------------------------------------------------------------------
-# 2. geodata (las reglas GEOIP y la política geosite: dependen de esto; es obligatorio)
+# 2. geodata (solo geoip: las reglas usan GEOIP,CU; sin geosite ni mmdb que descargar)
 # ---------------------------------------------------------------------------
 geox-url:
   geoip: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
-  geosite: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geosite.dat"
-  mmdb: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/country.mmdb"
 geo-auto-update: true
-geo-update-interval: 24
+geo-update-interval: 168
 
 # ---------------------------------------------------------------------------
-# 3. DNS (fake-ip + resolución DoH de China, separando dominios de China y del extranjero según geosite)
+# 3. DNS (adaptado a Cuba/EE. UU.: DoH de Cloudflare y Google por IP, sin DNS de China;
+#    lo que va DIRECTO se resuelve con el DNS del sistema, o sea ETECSA en datos móviles
+#    o el router con NordVPN en casa, para que los sitios .cu resuelvan como en Cuba)
 # ---------------------------------------------------------------------------
 dns:
   enable: true
+  cache-algorithm: arc
+  prefer-h3: false
+  respect-rules: true
   ipv6: false
-  # Escucha solo en esta máquina; si hay que dar DNS a otros equipos de la red local (p. ej. como router), cámbialo a 0.0.0.0:1053
-  # (en modo TUN lo maneja dns-hijack dentro del proceso y no depende de que ese puerto sea alcanzable desde fuera)
+  # Escucha solo en esta máquina; en modo TUN lo maneja dns-hijack dentro del proceso
   listen: 127.0.0.1:1053
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  # Estos dominios no pueden ir por fake-ip: red local, NTP, STUN y la comprobación de sesión de Tencent
+  fake-ip-filter-mode: blacklist
+  # Sin fake-ip: red local, NTP, STUN/TURN de llamadas y notas de voz, y la comprobación de conexión de Android
   fake-ip-filter:
     - "+.lan"
     - "+.local"
     - "+.localhost"
-    - "localhost.ptlogin2.qq.com"
     - "+.ntp.org"
     - "time.*.com"
+    - "stun.*"
     - "+.stun.*"
-  # El DNS de arranque solo puede ser una IP pura, no un dominio DoH (problema del huevo y la gallina)
+    - "turn.*"
+    - "+.turn.*"
+    - "connectivitycheck.gstatic.com"
+  # DNS de arranque por IP pura (resuelve los nombres de los DoH sin depender de otro DNS)
   default-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-  # DNS principal: DoH de China, resuelve directo incluso sin proxy
+    - 1.1.1.1
+    - 8.8.8.8
+  # DNS principal cifrado, por IP para que no lo filtre el nombre; con respect-rules viaja por WARP
   nameserver:
-    - https://dns.alidns.com/dns-query
-    - https://doh.pub/dns-query
-  # Para resolver los dominios de los nodos proxy se usa DNS de China, para que el dominio del nodo no pase por el proxy y cause un bloqueo
+    - https://1.1.1.1/dns-query
+    - https://8.8.8.8/dns-query
+  # Los nodos WARP ya vienen por IP; esto solo cubre algún endpoint con nombre
   proxy-server-nameserver:
-    - 223.5.5.5
-    - 119.29.29.29
-  # Separación por geosite: dominios de China con DoH de China y dominios del extranjero con DoH del extranjero (evita respuestas contaminadas)
-  nameserver-policy:
-    "geosite:cn":
-      - https://dns.alidns.com/dns-query
-      - https://doh.pub/dns-query
-    "geosite:geolocation-!cn":
-      - https://cloudflare-dns.com/dns-query
-      - https://dns.google/dns-query
+    - 1.1.1.1
+    - 8.8.8.8
+  # Lo directo (.cu, red local) se resuelve con el DNS del sistema: ETECSA o el router
+  direct-nameserver:
+    - system
+  direct-nameserver-follow-policy: false
 
 # ---------------------------------------------------------------------------
 # 4. TUN (apagado por defecto; ponlo en true si el cliente debe tomar todo el tráfico)
@@ -1607,9 +1609,10 @@ proxy-groups:
   # Prueba automática de latencia: elige el nodo más rápido en ese momento entre todos
   - name: "⚡ Selección automática"
     type: url-test
-    url: "https://www.gstatic.com/generate_204"
-    interval: 150
-    tolerance: 50
+    url: "https://cp.cloudflare.com/generate_204"
+    interval: 300
+    tolerance: 100
+    lazy: true
     proxies: [__NODE_NAMES__]
   # Salida residencial: el primer elemento por defecto (posición 0) es siempre «🚀 Selección de nodo» = sin salida adicional (usa el resultado de 🚀 Selección de nodo y mantiene el comportamiento original);
   # el resto de miembros se ordena por «código de país ascendente → residencial antes que centro de datos → número ascendente» antes de agregarlo (evita mezclar nodos de varios países);
@@ -1620,89 +1623,23 @@ proxy-groups:
     proxies: __LANDING_PROXIES__
 
 # ---------------------------------------------------------------------------
-# 8. rule-providers (conjuntos de reglas descargados en línea + caché local, sin archivos grandes integrados)
-#    Cambio de espejo: en las URL de abajo, reemplaza
-#      https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/
-#    entero por
-#      https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/
-#    y pasas de jsDelivr a la descarga directa de GitHub (ambas rutas están probadas y funcionan).
-#    Sobre proxy: DIRECT: por defecto, los conjuntos de reglas se descargan siguiendo el emparejamiento de reglas y caerían en MATCH, en «🏠 Selección de salida»;
-#    si ningún nodo funciona, los conjuntos nunca se descargan (ruleCount queda siempre en 0) y la separación de tráfico queda inútil.
-#    jsDelivr se alcanza directo desde China, por eso se pone proxy: DIRECT explícito: los conjuntos se descargan aunque no haya nodos disponibles.
-#    Si cambias la URL a raw.githubusercontent y la conexión directa desde esta máquina no funciona, cambia proxy: DIRECT por proxy: 🏠 Selección de salida.
-# ---------------------------------------------------------------------------
-rule-providers:
-  # Red interna / rangos RFC1918 (lista CIDR, para que el tráfico local no caiga en MATCH y termine en el proxy)
-  lan-ip:
-    type: http
-    behavior: ipcidr
-    format: yaml
-    interval: 86400
-    proxy: DIRECT
-    path: ./ruleset/lan-ip.yaml
-    url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/private.yaml"
-  private:
-    type: http
-    behavior: domain
-    format: yaml
-    interval: 86400
-    proxy: DIRECT
-    path: ./ruleset/private.yaml
-    url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/private.yaml"
-  ads:
-    type: http
-    behavior: domain
-    format: yaml
-    interval: 86400
-    proxy: DIRECT
-    path: ./ruleset/ads.yaml
-    url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/category-ads-all.yaml"
-  cn-domain:
-    type: http
-    behavior: domain
-    format: yaml
-    interval: 86400
-    proxy: DIRECT
-    path: ./ruleset/cn-domain.yaml
-    url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/cn.yaml"
-  cn-ip:
-    type: http
-    behavior: ipcidr
-    format: yaml
-    interval: 86400
-    proxy: DIRECT
-    path: ./ruleset/cn-ip.yaml
-    url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geoip/cn.yaml"
-  proxy-domain:
-    type: http
-    behavior: domain
-    format: yaml
-    interval: 86400
-    proxy: DIRECT
-    path: ./ruleset/proxy-domain.yaml
-    url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.yaml"
-
-# ---------------------------------------------------------------------------
-# 9. rules (se aplica la primera que coincide, de arriba abajo; el orden no se puede cambiar)
-#    El name de RULE-SET debe coincidir letra por letra con la clave de rule-providers de arriba;
-#    el target debe ser un grupo existente o una política integrada DIRECT / REJECT.
+# 8. rules (adaptadas a Cuba/EE. UU.; se aplica la primera que coincide, de arriba abajo)
+#    Sin conjuntos de reglas descargados: arranca rápido y no depende de jsDelivr.
+#    Directo: red local, dominios .cu e IP de Cuba (en datos móviles salen por ETECSA;
+#    en casa salen por el router con NordVPN, igual que saldrían por WARP).
+#    Todo lo demás sale por WARP. Sin bloqueo de anuncios: cortaba dominios legítimos
+#    de subida de archivos y notas de voz.
 # ---------------------------------------------------------------------------
 rules:
-  # Red interna / rangos RFC1918 directos, obligatoriamente primero
-  - RULE-SET,lan-ip,DIRECT,no-resolve
-  # Dominios locales / privados directos
-  - RULE-SET,private,DIRECT
-  # Bloqueo de anuncios
-  - RULE-SET,ads,REJECT
-  # Dominios de China directos
-  - RULE-SET,cn-domain,DIRECT
-  # IP de China directas (no-resolve: no dispara una resolución DNS extra)
-  - RULE-SET,cn-ip,DIRECT,no-resolve
-  # Dominios fuera de China por proxy (primero por «🏠 Selección de salida»: por defecto, 🚀 Selección de nodo = sin salida adicional)
-  - RULE-SET,proxy-domain,🏠 Selección de salida
-  # Respaldo con geodata: las IP de China siguen directas
-  - GEOIP,CN,DIRECT
-  # Todo lo demás por proxy (sale por «🏠 Selección de salida»)
+  - IP-CIDR,127.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,10.0.0.0/8,DIRECT,no-resolve
+  - IP-CIDR,172.16.0.0/12,DIRECT,no-resolve
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - IP-CIDR,100.64.0.0/10,DIRECT,no-resolve
+  - DOMAIN-SUFFIX,local,DIRECT
+  - DOMAIN-SUFFIX,lan,DIRECT
+  - DOMAIN-SUFFIX,cu,DIRECT
+  - GEOIP,CU,DIRECT,no-resolve
   - MATCH,🏠 Selección de salida
 
 `;
