@@ -90,8 +90,8 @@ Shadowrocket, desplegada en tu propio Cloudflare Worker.
 La plantilla mihomo original venía pensada para China: DNS de Alibaba y
 Tencent (223.5.5.5, 119.29.29.29, AliDNS, doh.pub), dominios e IP de
 China directos y bloqueo de anuncios que cortaba subidas legítimas.
-Se adaptó al uso de William (datos móviles ETECSA en Cuba, o casa con
-salida NordVPN EE. UU. en el router):
+Se adaptó al uso de (datos móviles ETECSA en Cuba, o casa con
+salida VPN. en el router):
 
 - DNS cifrado de Cloudflare y Google por IP (`https://1.1.1.1/dns-query`,
   `https://8.8.8.8/dns-query`) con `respect-rules: true`: viaja por WARP.
