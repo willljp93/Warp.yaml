@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="es" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>订阅控制台 · WARP.yaml</title>
+<title>Panel de suscripción · WARP.yaml</title>
 <script>
 /* 主题在样式解析前确定，避免首屏闪一帧旧主题：缓存优先，首次加载跟随系统并立即写入缓存。 */
 (function () {
@@ -22,7 +22,7 @@
 </head>
 <body>
 
-<a class="skip-link" href="#main-content">跳到主要内容</a>
+<a class="skip-link" href="#main-content">Saltar al contenido principal</a>
 
 <!-- SVG icon sprite（内联，无外链） -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -81,7 +81,7 @@
     <!-- 顶部栏：品牌 + 常用操作，移动端自动收为图标 -->
     <header class="topbar">
         <div class="topbar-inner">
-            <a class="brand" href="#main-content" aria-label="回到页首">
+            <a class="brand" href="#main-content" aria-label="Volver al inicio">
                 <span class="brand-mark" aria-hidden="true">
                     <svg viewBox="0 0 24 24"><path d="M4.5 8.5 8 16l4-7 4 7 3.5-7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
                 </span>
@@ -89,24 +89,24 @@
             </a>
 
             <div class="topbar-actions">
-                <a class="topbar-link" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" aria-label="项目源码（GitHub，新窗口打开）" title="项目源码（GitHub）">
+                <a class="topbar-link" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" aria-label="Código fuente del proyecto (GitHub, se abre en una ventana nueva)" title="Código fuente del proyecto (GitHub)">
                     <svg class="icon icon-fill" aria-hidden="true"><use href="#i-github"></use></svg>
-                    <span>项目源码</span>
+                    <span>Código fuente</span>
                     <svg class="icon icon-external" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
                 </a>
                 <span class="topbar-sep" aria-hidden="true"></span>
-                <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换到夜间模式" title="切换到夜间模式">
+                <button class="theme-toggle" type="button" data-theme-toggle aria-label="Cambiar al modo nocturno" title="Cambiar al modo nocturno">
                     <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
                     <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
-                    <span class="theme-label" data-theme-label>夜间模式</span>
+                    <span class="theme-label" data-theme-label>Modo nocturno</span>
                 </button>
-                <button class="btn topbar-btn" id="btn-refresh" type="button" aria-label="刷新状态" title="刷新状态">
+                <button class="btn topbar-btn" id="btn-refresh" type="button" aria-label="Actualizar estado" title="Actualizar estado">
                     <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
-                    <span class="btn-label">刷新状态</span>
+                    <span class="btn-label">Actualizar estado</span>
                 </button>
-                <button class="btn topbar-btn" id="btn-logout" type="button" aria-label="退出登录" title="退出登录">
+                <button class="btn topbar-btn" id="btn-logout" type="button" aria-label="Cerrar sesión" title="Cerrar sesión">
                     <svg class="icon" aria-hidden="true"><use href="#i-logout"></use></svg>
-                    <span class="btn-label">退出</span>
+                    <span class="btn-label">Salir</span>
                 </button>
             </div>
         </div>
@@ -118,26 +118,26 @@
             <!-- 页头：状态胶囊与标题同一行组 -->
             <header class="page-head">
                 <div class="title-row">
-                    <p class="eyebrow">WARP.YAML / CONSOLE</p>
+                    <p class="eyebrow">WARP.YAML / CONSOLA</p>
                     <span class="status-pill" id="global-status" role="status">
                         <span class="live-dot" aria-hidden="true"></span>
-                        <span id="global-status-text">正在读取状态…</span>
+                        <span id="global-status-text">Leyendo el estado…</span>
                     </span>
                 </div>
-                <h1>订阅控制台</h1>
-                <p>复制或扫码导入订阅；初始化与凭证管理按需使用。</p>
+                <h1>Panel de suscripción</h1>
+                <p>Copia el enlace o escanea el código QR para importar la suscripción; usa la inicialización y la gestión de credenciales cuando las necesites.</p>
             </header>
 
             <!-- 概览：四张状态卡片置顶 -->
-            <section class="stats-grid" aria-label="实例概览">
+            <section class="stats-grid" aria-label="Resumen de la instancia">
                 <article class="stat" id="stat-creds-card">
                     <div class="stat-top">
-                        <span class="stat-label">凭证状态</span>
+                        <span class="stat-label">Estado de las credenciales</span>
                         <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-shield"></use></svg></span>
                     </div>
                     <div class="stat-value">
                         <span id="stat-creds-value">— / 2</span>
-                        <span class="unit" id="stat-creds-unit">读取中</span>
+                        <span class="unit" id="stat-creds-unit">Cargando</span>
                     </div>
                     <div class="stat-sub">
                         <span class="mini-state is-off" id="stat-wg">WireGuard</span>
@@ -148,26 +148,26 @@
 
                 <article class="stat" id="stat-sub-card">
                     <div class="stat-top">
-                        <span class="stat-label">订阅链接</span>
+                        <span class="stat-label">Enlace de suscripción</span>
                         <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-link"></use></svg></span>
                     </div>
                     <div class="stat-value is-text">
-                        <span id="stat-sub-value">读取中</span>
+                        <span id="stat-sub-value">Cargando</span>
                     </div>
                     <div class="stat-sub">
-                        <span id="stat-sub-text">正在读取订阅链接</span>
+                        <span id="stat-sub-text">Leyendo el enlace de suscripción</span>
                         <span class="mono" id="stat-sub-mask">token ····</span>
                     </div>
                 </article>
 
                 <article class="stat">
                     <div class="stat-top">
-                        <span class="stat-label">节点规模</span>
+                        <span class="stat-label">Cantidad de nodos</span>
                         <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-nodes"></use></svg></span>
                     </div>
                     <div class="stat-value">
                         <span id="stat-node-total">98</span>
-                        <span class="unit">个节点</span>
+                        <span class="unit">nodos</span>
                     </div>
                     <div class="stat-sub">
                         <span id="stat-node-awg">AWG 42</span>
@@ -180,54 +180,54 @@
 
                 <article class="stat" id="stat-init-card">
                     <div class="stat-top">
-                        <span class="stat-label">最近初始化</span>
+                        <span class="stat-label">Última inicialización</span>
                         <span class="stat-icon" aria-hidden="true"><svg class="icon"><use href="#i-clock"></use></svg></span>
                     </div>
                     <div class="stat-value" id="stat-init-value-wrap">
                         <span id="stat-init-value">—</span>
-                        <span class="unit" id="stat-init-unit">读取中</span>
+                        <span class="unit" id="stat-init-unit">Cargando</span>
                     </div>
                     <div class="stat-sub">
-                        <span id="stat-init-time">正在读取状态</span>
+                        <span id="stat-init-time">Leyendo el estado</span>
                     </div>
                 </article>
             </section>
 
             <!-- 订阅分发：紧接概览卡片，首屏主要操作 -->
-            <section class="panel panel-hero" aria-label="订阅分发">
+            <section class="panel panel-hero" aria-label="Distribución de la suscripción">
                 <div class="panel-head">
                     <div class="panel-title">
                         <span class="panel-icon" aria-hidden="true"><svg class="icon"><use href="#i-link"></use></svg></span>
                         <div>
-                            <h2>订阅分发</h2>
-                            <p>复制链接或扫码导入 mihomo / Clash Meta 客户端</p>
+                            <h2>Distribución de la suscripción</h2>
+                            <p>Copia el enlace o escanea el código QR para importarlo en mihomo / Clash Meta</p>
                         </div>
                     </div>
-                    <span class="chip is-muted" id="sub-badge"><span class="chip-dot"></span><span id="sub-badge-text">读取中</span></span>
+                    <span class="chip is-muted" id="sub-badge"><span class="chip-dot"></span><span id="sub-badge-text">Cargando</span></span>
                 </div>
 
                 <div class="sub-layout">
                     <div class="sub-main">
-                        <label class="url-label" for="sub-url">订阅地址</label>
+                        <label class="url-label" for="sub-url">Dirección de la suscripción</label>
                         <div class="url-box">
-                            <input id="sub-url" type="text" readonly spellcheck="false" placeholder="正在读取订阅链接…" aria-label="订阅地址">
+                            <input id="sub-url" type="text" readonly spellcheck="false" placeholder="Leyendo el enlace de suscripción…" aria-label="Dirección de la suscripción">
                             <button class="btn btn-dark" id="btn-copy-sub" type="button" disabled>
-                                <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制链接</span>
+                                <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>Copiar enlace</span>
                             </button>
                         </div>
 
                         <div class="sub-toolbar">
                             <div class="sub-actions">
                                 <button class="btn" id="btn-import-clash" type="button" disabled>
-                                    <svg class="icon" aria-hidden="true"><use href="#i-import"></use></svg><span>导入 Clash</span>
+                                    <svg class="icon" aria-hidden="true"><use href="#i-import"></use></svg><span>Importar en Clash</span>
                                 </button>
                                 <button class="btn" id="btn-import-shadowrocket" type="button" disabled>
-                                    <svg class="icon" aria-hidden="true"><use href="#i-import"></use></svg><span>导入小火箭</span>
+                                    <svg class="icon" aria-hidden="true"><use href="#i-import"></use></svg><span>Importar en Shadowrocket</span>
                                 </button>
                             </div>
                             <p class="sub-hint">
                                 <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                                <span>订阅链接包含访问凭据，请勿公开分享；重置后请重新导入客户端。</span>
+                                <span>El enlace de suscripción contiene credenciales de acceso: no lo compartas públicamente. Después de restablecerlo, vuelve a importarlo en el cliente.</span>
                             </p>
                         </div>
                     </div>
@@ -236,127 +236,127 @@
                         <div class="qr-frame sub-qr is-empty" id="qr-frame">
                             <div class="qr-placeholder">
                                 <svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg>
-                                <span>初始化后生成</span>
+                                <span>Se genera después de inicializar</span>
                             </div>
                             <div class="sub-qr-box" id="sub-qr-box"></div>
                         </div>
                         <div class="qr-caption">
                             <svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg>
-                            <span id="qr-caption-text">初始化后生成</span>
+                            <span id="qr-caption-text">Se genera después de inicializar</span>
                         </div>
                     </div>
                 </div>
 
                 <div class="danger-zone">
                     <div class="danger-copy">
-                        <strong>重置订阅链接</strong>
-                        <span>旧链接会立即失效，所有已导入的客户端都需要重新添加。</span>
+                        <strong>Restablecer el enlace de suscripción</strong>
+                        <span>El enlace anterior dejará de funcionar de inmediato y habrá que volver a agregarlo en todos los clientes donde ya estaba importado.</span>
                     </div>
                     <button class="btn btn-danger" id="btn-reset-sub" type="button" disabled>
-                        <svg class="icon" aria-hidden="true"><use href="#i-rotate"></use></svg><span>重置链接</span>
+                        <svg class="icon" aria-hidden="true"><use href="#i-rotate"></use></svg><span>Restablecer enlace</span>
                     </button>
                 </div>
             </section>
 
             <!-- WARP 凭证：初始化入口收在此面板底部 -->
-            <section class="panel" aria-label="WARP 凭证">
+            <section class="panel" aria-label="Credenciales de WARP">
                 <div class="panel-head">
                     <div class="panel-title">
                         <span class="panel-icon" aria-hidden="true"><svg class="icon"><use href="#i-key"></use></svg></span>
                         <div>
-                            <h2>WARP 凭证</h2>
-                            <p>设备标识与密钥，明文展示便于复制</p>
+                            <h2>Credenciales de WARP</h2>
+                            <p>Identificador del dispositivo y claves, en texto plano para copiarlos fácilmente</p>
                         </div>
                     </div>
-                    <span class="chip is-muted" id="cred-badge"><span class="chip-dot"></span><span id="cred-badge-text">读取中</span></span>
+                    <span class="chip is-muted" id="cred-badge"><span class="chip-dot"></span><span id="cred-badge-text">Cargando</span></span>
                 </div>
 
                 <div class="cred-list">
-                    <article class="cred is-empty" data-cred="wg" aria-label="WireGuard 凭证">
+                    <article class="cred is-empty" data-cred="wg" aria-label="Credenciales de WireGuard">
                         <div class="cred-head">
                             <span class="cred-badge" aria-hidden="true">WG</span>
                             <div class="cred-name-wrap">
                                 <h3 class="cred-name">WireGuard</h3>
-                                <p class="cred-sub" id="cred-wg-nodes">AmneziaWG · 42 个节点</p>
+                                <p class="cred-sub" id="cred-wg-nodes">AmneziaWG · 42 nodos</p>
                             </div>
-                            <span class="chip is-warn" data-cred-state><span class="chip-dot"></span><span data-cred-state-text>未注册</span></span>
+                            <span class="chip is-warn" data-cred-state><span class="chip-dot"></span><span data-cred-state-text>Sin registrar</span></span>
                         </div>
-                        <p class="cred-empty">尚未注册，完成初始化后生成凭证与密钥。</p>
+                        <p class="cred-empty">Todavía sin registrar. Al completar la inicialización se generarán las credenciales y las claves.</p>
                         <div class="cred-meta">
                             <div class="meta-item">
-                                <span class="meta-label">设备 ID</span>
-                                <span class="meta-value" data-field="device">未注册</span>
+                                <span class="meta-label">ID del dispositivo</span>
+                                <span class="meta-value" data-field="device">Sin registrar</span>
                             </div>
                             <div class="meta-item">
-                                <span class="meta-label">注册时间</span>
+                                <span class="meta-label">Fecha de registro</span>
                                 <span class="meta-value" data-field="ts">—</span>
                             </div>
                         </div>
                         <div class="key-group">
                             <div class="key-label-row">
-                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>公钥<span class="key-label-en" lang="en">Public-Key</span></span>
+                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>Clave pública<span class="key-label-en" lang="en">Public-Key</span></span>
                                 <div class="key-actions">
-                                    <button class="mini-btn" type="button" data-action="copy-pub" data-cred="wg" aria-label="复制 WireGuard 公钥">
-                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span>
+                                    <button class="mini-btn" type="button" data-action="copy-pub" data-cred="wg" aria-label="Copiar la clave pública de WireGuard">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>Copiar</span>
                                     </button>
                                 </div>
                             </div>
-                            <code class="key-value is-empty" data-field="pub">未注册</code>
+                            <code class="key-value is-empty" data-field="pub">Sin registrar</code>
                         </div>
                         <div class="key-group">
                             <div class="key-label-row">
-                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>私钥<span class="key-label-en" lang="en">Private-Key</span></span>
+                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>Clave privada<span class="key-label-en" lang="en">Private-Key</span></span>
                                 <div class="key-actions">
-                                    <button class="mini-btn" type="button" data-action="copy-priv" data-cred="wg" aria-label="复制 WireGuard 私钥">
-                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span>
+                                    <button class="mini-btn" type="button" data-action="copy-priv" data-cred="wg" aria-label="Copiar la clave privada de WireGuard">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>Copiar</span>
                                     </button>
                                 </div>
                             </div>
-                            <code class="key-value is-empty" data-field="priv">未注册</code>
+                            <code class="key-value is-empty" data-field="priv">Sin registrar</code>
                         </div>
                     </article>
 
-                    <article class="cred is-empty" data-cred="masque" aria-label="MASQUE 凭证">
+                    <article class="cred is-empty" data-cred="masque" aria-label="Credenciales de MASQUE">
                         <div class="cred-head">
                             <span class="cred-badge is-masque" aria-hidden="true">MQ</span>
                             <div class="cred-name-wrap">
                                 <h3 class="cred-name">MASQUE</h3>
-                                <p class="cred-sub" id="cred-masque-nodes">MASQUE H2 / H3 · 56 个节点</p>
+                                <p class="cred-sub" id="cred-masque-nodes">MASQUE H2 / H3 · 56 nodos</p>
                             </div>
-                            <span class="chip is-warn" data-cred-state><span class="chip-dot"></span><span data-cred-state-text>未注册</span></span>
+                            <span class="chip is-warn" data-cred-state><span class="chip-dot"></span><span data-cred-state-text>Sin registrar</span></span>
                         </div>
-                        <p class="cred-empty">尚未注册，完成初始化后生成凭证与密钥。</p>
+                        <p class="cred-empty">Todavía sin registrar. Al completar la inicialización se generarán las credenciales y las claves.</p>
                         <div class="cred-meta">
                             <div class="meta-item">
-                                <span class="meta-label">设备 ID</span>
-                                <span class="meta-value" data-field="device">未注册</span>
+                                <span class="meta-label">ID del dispositivo</span>
+                                <span class="meta-value" data-field="device">Sin registrar</span>
                             </div>
                             <div class="meta-item">
-                                <span class="meta-label">注册时间</span>
+                                <span class="meta-label">Fecha de registro</span>
                                 <span class="meta-value" data-field="ts">—</span>
                             </div>
                         </div>
                         <div class="key-group">
                             <div class="key-label-row">
-                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>公钥<span class="key-label-en" lang="en">Public-Key</span></span>
+                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-key"></use></svg>Clave pública<span class="key-label-en" lang="en">Public-Key</span></span>
                                 <div class="key-actions">
-                                    <button class="mini-btn" type="button" data-action="copy-pub" data-cred="masque" aria-label="复制 MASQUE 公钥">
-                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span>
+                                    <button class="mini-btn" type="button" data-action="copy-pub" data-cred="masque" aria-label="Copiar la clave pública de MASQUE">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>Copiar</span>
                                     </button>
                                 </div>
                             </div>
-                            <code class="key-value is-empty" data-field="pub">未注册</code>
+                            <code class="key-value is-empty" data-field="pub">Sin registrar</code>
                         </div>
                         <div class="key-group">
                             <div class="key-label-row">
-                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>私钥<span class="key-label-en" lang="en">Private-Key</span></span>
+                                <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-lock"></use></svg>Clave privada<span class="key-label-en" lang="en">Private-Key</span></span>
                                 <div class="key-actions">
-                                    <button class="mini-btn" type="button" data-action="copy-priv" data-cred="masque" aria-label="复制 MASQUE 私钥">
-                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span>
+                                    <button class="mini-btn" type="button" data-action="copy-priv" data-cred="masque" aria-label="Copiar la clave privada de MASQUE">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>Copiar</span>
                                     </button>
                                 </div>
                             </div>
-                            <code class="key-value is-empty" data-field="priv">未注册</code>
+                            <code class="key-value is-empty" data-field="priv">Sin registrar</code>
                         </div>
                     </article>
                 </div>
@@ -364,71 +364,71 @@
                 <div class="cred-actions">
                     <p class="cred-action-note">
                         <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                        <span id="cred-action-note">正在读取实例状态…</span>
+                        <span id="cred-action-note">Leyendo el estado de la instancia…</span>
                     </p>
                     <button class="btn btn-primary" id="btn-init" type="button" disabled aria-busy="false">
                         <svg class="icon" id="btn-init-icon" aria-hidden="true"><use href="#i-refresh"></use></svg>
                         <span class="spinner" id="btn-init-spinner" aria-hidden="true" hidden></span>
-                        <span id="btn-init-text">初始化注册</span>
+                        <span id="btn-init-text">Inicializar y registrar</span>
                     </button>
                 </div>
             </section>
 
             <!-- 链式管理：由 app.js 在 /version 构建号达标后移除 hidden 并初始化（低版本后端保持隐藏） -->
-            <section class="panel" aria-label="链式管理" id="chain-panel" hidden>
+            <section class="panel" aria-label="Gestión de proxies en cadena" id="chain-panel" hidden>
                 <div class="panel-head">
                     <div class="panel-title">
                         <span class="panel-icon" aria-hidden="true"><svg class="icon"><use href="#i-zap"></use></svg></span>
                         <div>
-                            <h2>链式管理</h2>
-                            <p>已内置 VPN Gate 住宅节点链式代理</p>
+                            <h2>Gestión de proxies en cadena</h2>
+                            <p>Incluye proxies en cadena con nodos residenciales de VPN Gate</p>
                         </div>
                     </div>
                     <div class="chain-head-actions">
                         <button class="btn" id="btn-chain-test-all" type="button">
-                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>全部测试</span>
+                            <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>Probar todos</span>
                         </button>
                         <button class="btn btn-primary" id="btn-chain-add" type="button">
-                            <svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg><span>添加代理</span>
+                            <svg class="icon" aria-hidden="true"><use href="#i-zap"></use></svg><span>Agregar proxy</span>
                         </button>
                     </div>
                 </div>
                 <div class="chain-meta" id="chain-meta">
-                    <p class="chain-summary" id="chain-summary">尚未添加链式落地节点</p>
+                    <p class="chain-summary" id="chain-summary">Todavía no agregaste ningún nodo de salida en cadena</p>
                     <span class="chain-order-tip">
                         <svg class="icon" aria-hidden="true"><use href="#i-hand"></use></svg>
-                        <span class="tip-desktop">按住卡片拖动排序 · 键盘按空格提起</span>
-                        <span class="tip-touch">长按卡片 0.4 秒即可拖动排序</span>
+                        <span class="tip-desktop">Mantén presionada una tarjeta y arrástrala para ordenarla · Con el teclado, pulsa Espacio para levantarla</span>
+                        <span class="tip-touch">Mantén presionada una tarjeta durante 0.4 segundos para arrastrarla y ordenarla</span>
                     </span>
                 </div>
-                <div class="chain-list" id="chain-list" role="list" aria-label="链式落地节点（可拖动排序）"></div>
+                <div class="chain-list" id="chain-list" role="list" aria-label="Nodos de salida en cadena (se pueden arrastrar para ordenarlos)"></div>
                 <div class="chain-empty" id="chain-empty">
                     <span class="empty-ico" aria-hidden="true"><svg class="icon"><use href="#i-link"></use></svg></span>
-                    <p class="empty-title">还没有链式落地节点</p>
-                    <p class="empty-desc">点击右上角「添加代理」，支持自定义代理或从 CM 代理池挑选。</p>
+                    <p class="empty-title">Todavía no hay nodos de salida en cadena</p>
+                    <p class="empty-desc">Toca «Agregar proxy» en la esquina superior derecha: puedes crear un proxy personalizado o elegir uno del grupo de proxies CM.</p>
                 </div>
                 <p class="chain-note">
                     <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                    <span>延迟是 Cloudflare 边缘节点到代理的探测耗时，仅用于判断节点是否可用，不代表实际使用速度；点击卡片上的 IP 可复制。</span>
+                    <span>La latencia es el tiempo que tarda el nodo perimetral de Cloudflare en sondear el proxy; solo sirve para saber si el nodo está disponible y no representa la velocidad real de uso. Toca la IP de una tarjeta para copiarla.</span>
                 </p>
             </section>
 
             <!-- 运行日志 -->
-            <section class="panel panel-logs" aria-label="运行日志">
+            <section class="panel panel-logs" aria-label="Registro de actividad">
                 <div class="panel-head">
                     <div class="panel-title">
                         <span class="panel-icon" aria-hidden="true"><svg class="icon"><use href="#i-terminal"></use></svg></span>
                         <div>
-                            <h2>运行日志</h2>
-                            <p>保留最近 300 条运行记录</p>
+                            <h2>Registro de actividad</h2>
+                            <p>Se conservan los últimos 300 registros de actividad</p>
                         </div>
                     </div>
                     <div class="log-actions">
-                        <button class="btn" id="btn-copy-logs" type="button" aria-label="复制日志">
-                            <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制</span>
+                        <button class="btn" id="btn-copy-logs" type="button" aria-label="Copiar el registro">
+                            <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>Copiar</span>
                         </button>
-                        <button class="btn" id="btn-clear-logs" type="button" aria-label="清空日志">
-                            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>清空</span>
+                        <button class="btn" id="btn-clear-logs" type="button" aria-label="Borrar el registro">
+                            <svg class="icon" aria-hidden="true"><use href="#i-trash"></use></svg><span>Borrar</span>
                         </button>
                     </div>
                 </div>
@@ -436,10 +436,10 @@
                 <div class="log-terminal">
                     <div class="log-terminal-bar">
                         <span class="live-dot" aria-hidden="true"></span>
-                        <span>Log Stream</span>
-                        <span class="log-count" id="log-count">0 条</span>
+                        <span>Registro en vivo</span>
+                        <span class="log-count" id="log-count">0 registros</span>
                     </div>
-                    <div class="log-list" id="log-list" role="log" aria-live="polite" aria-label="运行日志" tabindex="0"></div>
+                    <div class="log-list" id="log-list" role="log" aria-live="polite" aria-label="Registro de actividad" tabindex="0"></div>
                 </div>
             </section>
         </main>
@@ -448,14 +448,14 @@
             <div class="foot-brand">
                 <span>WARP.yaml</span>
                 <span class="dot-sep" aria-hidden="true"></span>
-                <span>WARP → mihomo 订阅生成</span>
+                <span>Generación de suscripciones de WARP para mihomo</span>
             </div>
             <!-- 页脚右侧：TG 技术交流群（左） + 版本号（右，点击打开版本信息与更新弹窗） -->
             <div class="foot-links">
-                <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="CM 技术交流群" title="CM 技术交流群">
+                <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="Grupo técnico CM en Telegram" title="Grupo técnico CM en Telegram">
                     <svg class="icon icon-fill" aria-hidden="true"><use href="#i-telegram"></use></svg>
                 </a>
-                <button type="button" class="foot-version" id="foot-version" title="版本信息与更新" aria-haspopup="dialog">
+                <button type="button" class="foot-version" id="foot-version" title="Información de la versión y actualizaciones" aria-haspopup="dialog">
                     <svg class="icon" aria-hidden="true"><use href="#i-version"></use></svg>
                     <span class="foot-version-text" id="foot-version-text">v1.0.0</span>
                     <span class="foot-version-dot" id="foot-version-dot" hidden aria-hidden="true"></span>
@@ -468,7 +468,7 @@
 <!-- 确认弹窗（关键操作二次确认） -->
 <div class="modal-backdrop" id="modal-backdrop" hidden>
     <div class="modal" id="modal" role="alertdialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-desc" tabindex="-1">
-        <button class="modal-close" id="modal-close" type="button" aria-label="关闭弹窗">
+        <button class="modal-close" id="modal-close" type="button" aria-label="Cerrar ventana">
             <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
         <div class="modal-head">
@@ -476,44 +476,44 @@
                 <svg class="icon"><use href="#i-alert-triangle" id="modal-icon-use"></use></svg>
             </div>
             <div class="modal-head-text">
-                <span class="modal-kicker" id="modal-kicker">Confirm</span>
+                <span class="modal-kicker" id="modal-kicker">Confirmación</span>
                 <h2 class="modal-title" id="modal-title"></h2>
             </div>
         </div>
         <p class="modal-desc" id="modal-desc"></p>
         <div class="impact-box" id="modal-impact">
-            <p class="impact-title" id="modal-impact-title">影响范围</p>
+            <p class="impact-title" id="modal-impact-title">Alcance del impacto</p>
             <ul class="impact-list" id="modal-impact-list"></ul>
         </div>
         <!-- 条款同意区：仅初始化注册类确认弹窗展示（openConfirm({requireConsent:true})），
              其它确认弹窗保持隐藏，避免用户对无关操作做出「已同意条款」的意思表示 -->
         <div class="consent-box" id="modal-consent" hidden>
-            <p class="consent-title">Cloudflare 1.1.1.1/WARP 条款同意</p>
+            <p class="consent-title">Aceptación de los términos de Cloudflare 1.1.1.1/WARP</p>
             <ul class="consent-points">
-                <li>初始化会为设备生成 WireGuard / MASQUE 配置，导入客户端后由 VPN 接管并加密设备的网络流量。</li>
-                <li>注册会向 Cloudflare 的 WARP 注册服务申请设备凭证，并把凭证保存到本实例存储，用于生成订阅链接。</li>
-                <li>官方条款与隐私政策仅有英文原版，中文仅为要点摘要，不构成条文改写；请以官网原文为准。</li>
+                <li>La inicialización generará una configuración de WireGuard / MASQUE para el dispositivo; al importarla en el cliente, la VPN tomará el control del tráfico de red del dispositivo y lo cifrará.</li>
+                <li>El registro solicitará las credenciales del dispositivo al servicio de registro WARP de Cloudflare y las guardará en el almacenamiento de esta instancia para generar el enlace de suscripción.</li>
+                <li>Los términos oficiales y la política de privacidad solo están en inglés; este texto en español es solo un resumen de los puntos principales y no sustituye el texto oficial. Consulta siempre el original en el sitio de Cloudflare.</li>
             </ul>
             <p class="consent-links">
                 <a class="consent-link" href="https://www.cloudflare.com/application/terms/" target="_blank" rel="noopener noreferrer">
                     <svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>
-                    <span>应用程序服务条款</span>
+                    <span>Términos de servicio de la aplicación</span>
                     <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
                 </a>
                 <a class="consent-link" href="https://www.cloudflare.com/application/privacypolicy/" target="_blank" rel="noopener noreferrer">
                     <svg class="icon" aria-hidden="true"><use href="#i-link"></use></svg>
-                    <span>应用程序隐私政策</span>
+                    <span>Política de privacidad de la aplicación</span>
                     <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
                 </a>
             </p>
             <label class="consent-check" for="modal-consent-check">
                 <input class="consent-checkbox" id="modal-consent-check" type="checkbox">
-                <span class="consent-check-text">我已阅读并同意 Cloudflare 1.1.1.1/WARP 的应用程序服务条款与隐私政策</span>
+                <span class="consent-check-text">Leí y acepto los términos de servicio y la política de privacidad de la aplicación Cloudflare 1.1.1.1/WARP</span>
             </label>
         </div>
         <div class="modal-actions">
-            <button class="btn" id="modal-cancel" type="button">取消</button>
-            <button class="btn btn-primary" id="modal-confirm" type="button">确认</button>
+            <button class="btn" id="modal-cancel" type="button">Cancelar</button>
+            <button class="btn btn-primary" id="modal-confirm" type="button">Confirmar</button>
         </div>
     </div>
 </div>
@@ -523,37 +523,37 @@
     <div class="modal vm-modal" id="version-modal" role="dialog" aria-modal="true" aria-labelledby="version-modal-title" tabindex="-1">
         <!-- 关于视图 -->
         <div class="vm-view" id="version-about-view">
-            <button type="button" class="modal-close" data-vm-close aria-label="关闭弹窗">
+            <button type="button" class="modal-close" data-vm-close aria-label="Cerrar ventana">
                 <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
             </button>
             <div class="vm-head">
                 <div class="vm-brand-tile" aria-hidden="true"><svg class="icon"><use href="#i-version"></use></svg></div>
                 <div class="vm-head-text">
-                    <h2 class="vm-title" id="version-modal-title">关于 <span class="mono-brand">WARP.yaml</span></h2>
-                    <p class="vm-sub">版本信息与升级入口</p>
+                    <h2 class="vm-title" id="version-modal-title">Acerca de <span class="mono-brand">WARP.yaml</span></h2>
+                    <p class="vm-sub">Información de la versión y opciones de actualización</p>
                 </div>
             </div>
 
             <!-- 版本对比卡：由 JS 按 5 种状态渲染（初始为骨架屏） -->
             <div class="vm-compare state-loading" id="version-compare" aria-live="polite" aria-busy="true">
                 <div class="vm-compare-grid">
-                    <div class="vm-ver-line"><span class="vm-ver-k">当前版本</span><span class="vm-skel"></span></div>
+                    <div class="vm-ver-line"><span class="vm-ver-k">Versión actual</span><span class="vm-skel"></span></div>
                     <div class="vm-ver-arrow" aria-hidden="true"><svg class="icon"><use href="#i-arrow-right"></use></svg></div>
-                    <div class="vm-ver-line"><span class="vm-ver-k">最新版本</span><span class="vm-skel"></span></div>
+                    <div class="vm-ver-line"><span class="vm-ver-k">Última versión</span><span class="vm-skel"></span></div>
                 </div>
             </div>
 
             <div class="vm-upgrade">
-                <p class="vm-label"><span>升级方式</span></p>
+                <p class="vm-label"><span>Cómo actualizar</span></p>
                 <div class="vm-deploy-list">
                     <button type="button" class="vm-deploy-item" id="version-copy-worker-btn">
                         <span class="vm-deploy-ic" aria-hidden="true"><svg class="icon"><use id="version-copy-worker-use" href="#i-code"></use></svg></span>
-                        <span class="vm-deploy-tx"><b class="vm-act-title">复制 Worker 源码</b><small>粘贴到 Cloudflare Workers</small></span>
+                        <span class="vm-deploy-tx"><b class="vm-act-title">Copiar el código fuente del Worker</b><small>Pégalo en Cloudflare Workers</small></span>
                         <span class="vm-chevron" aria-hidden="true"></span>
                     </button>
                     <button type="button" class="vm-deploy-item" id="version-dl-zip-btn">
                         <span class="vm-deploy-ic" aria-hidden="true"><svg class="icon"><use href="#i-download"></use></svg></span>
-                        <span class="vm-deploy-tx"><b class="vm-act-title">下载 Pages.zip 压缩包</b><small>上传到 Cloudflare Pages</small></span>
+                        <span class="vm-deploy-tx"><b class="vm-act-title">Descargar el archivo Pages.zip</b><small>Súbelo a Cloudflare Pages</small></span>
                         <span class="vm-chevron" aria-hidden="true"></span>
                     </button>
                 </div>
@@ -561,33 +561,33 @@
 
             <div class="vm-foot">
                 <button type="button" class="vm-foot-link" id="version-open-changelog-btn">
-                    <svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg><span>查看更新日志</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-list"></use></svg><span>Ver el registro de cambios</span>
                 </button>
-                <button type="button" class="btn" data-vm-close>关闭</button>
+                <button type="button" class="btn" data-vm-close>Cerrar</button>
             </div>
         </div>
 
         <!-- 更新日志视图（与关于视图互切 hidden，不叠第二层遮罩） -->
         <div class="vm-view" id="version-changelog-view" hidden>
-            <button type="button" class="modal-close" data-vm-close aria-label="关闭弹窗">
+            <button type="button" class="modal-close" data-vm-close aria-label="Cerrar ventana">
                 <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
             </button>
             <div class="vm-head">
                 <div class="vm-brand-tile" aria-hidden="true"><svg class="icon"><use href="#i-list"></use></svg></div>
                 <div class="vm-head-text">
-                    <h2 class="vm-title" id="version-cl-title">更新日志</h2>
-                    <p class="vm-sub">每次发布自动同步 · 由新到旧排列</p>
+                    <h2 class="vm-title" id="version-cl-title">Registro de cambios</h2>
+                    <p class="vm-sub">Se sincroniza automáticamente con cada publicación · De la más nueva a la más antigua</p>
                 </div>
             </div>
 
             <div class="vm-cl-legend">
                 <button type="button" class="vm-legend-btn" id="version-jump-latest" data-jump="latest">
-                    <i aria-hidden="true"></i><span>最新版本</span><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+                    <i aria-hidden="true"></i><span>Última versión</span><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
                 </button>
                 <button type="button" class="vm-legend-btn" id="version-jump-current" data-jump="current">
-                    <i aria-hidden="true"></i><span>当前使用</span><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
+                    <i aria-hidden="true"></i><span>Versión en uso</span><svg class="icon" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
                 </button>
-                <span class="vm-legend-note" id="version-cl-legend-note">点击定位</span>
+                <span class="vm-legend-note" id="version-cl-legend-note">Toca para ubicarla</span>
             </div>
 
             <div class="vm-cl-box">
@@ -596,9 +596,9 @@
 
             <div class="vm-foot">
                 <button type="button" class="vm-foot-link" id="version-back-about-btn">
-                    <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg><span>返回版本信息</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"></use></svg><span>Volver a la información de la versión</span>
                 </button>
-                <button type="button" class="btn" data-vm-close>关闭</button>
+                <button type="button" class="btn" data-vm-close>Cerrar</button>
             </div>
         </div>
     </div>
@@ -611,34 +611,34 @@
             <div class="panel-title">
                 <span class="panel-icon" aria-hidden="true"><svg class="icon"><use href="#i-zap"></use></svg></span>
                 <div>
-                    <span class="modal-kicker">Initialization Workflow</span>
-                    <h2 class="modal-title" id="wf-title">正在初始化</h2>
+                    <span class="modal-kicker">Proceso de inicialización</span>
+                    <h2 class="modal-title" id="wf-title">Inicializando</h2>
                 </div>
             </div>
             <div class="wf-modal-tools">
-                <span class="chip is-accent" id="wf-badge"><span class="chip-dot"></span><span id="wf-badge-text">进行中</span></span>
-                <button class="modal-close modal-close--inline" id="wf-close" type="button" aria-label="关闭初始化窗口" hidden>
+                <span class="chip is-accent" id="wf-badge"><span class="chip-dot"></span><span id="wf-badge-text">En curso</span></span>
+                <button class="modal-close modal-close--inline" id="wf-close" type="button" aria-label="Cerrar la ventana de inicialización" hidden>
                     <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
                 </button>
             </div>
         </div>
 
         <div class="wf-modal-body">
-            <p class="wf-modal-desc" id="wf-desc">依次注册 WireGuard 与 MASQUE 凭证。执行期间请保持页面打开。</p>
+            <p class="wf-modal-desc" id="wf-desc">Se registrarán, en orden, las credenciales de WireGuard y MASQUE. Mantén la página abierta mientras se ejecuta.</p>
 
             <div class="wf-summary" id="wf-summary">
                 <div class="wf-summary-top">
-                    <span class="wf-summary-title" id="wf-summary-title">准备初始化流程…</span>
+                    <span class="wf-summary-title" id="wf-summary-title">Preparando el proceso de inicialización…</span>
                     <span class="wf-percent" id="wf-percent">0%</span>
                 </div>
-                <div class="progress-track" role="progressbar" id="wf-progress" aria-label="初始化流程进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="progress-track" role="progressbar" id="wf-progress" aria-label="Progreso de la inicialización" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <div class="progress-fill" id="wf-progress-fill" style="width: 0%"></div>
                 </div>
                 <div class="wf-summary-meta">
-                    <span id="wf-step-count">0 / 2 步</span>
+                    <span id="wf-step-count">0 / 2 pasos</span>
                     <span class="wf-meta-right">
                         <svg class="icon" aria-hidden="true"><use href="#i-clock"></use></svg>
-                        <span id="wf-estimate">预计 10–40 秒</span>
+                        <span id="wf-estimate">Tiempo estimado: 10–40 segundos</span>
                     </span>
                 </div>
             </div>
@@ -656,11 +656,11 @@
                     <div class="wf-body">
                         <div class="wf-row">
                             <span class="wf-index">01</span>
-                            <h3 class="wf-title">注册 WireGuard 凭证</h3>
-                            <span class="wf-state">待执行</span>
+                            <h3 class="wf-title">Registrar las credenciales de WireGuard</h3>
+                            <span class="wf-state">Pendiente</span>
                         </div>
-                        <p class="wf-desc">通过注册服务注册 AmneziaWG 设备凭证并写入存储。</p>
-                        <div class="wf-metric">等待开始</div>
+                        <p class="wf-desc">Registra las credenciales del dispositivo AmneziaWG mediante el servicio de registro y las guarda en el almacenamiento.</p>
+                        <div class="wf-metric">Esperando para empezar</div>
                     </div>
                 </li>
 
@@ -676,11 +676,11 @@
                     <div class="wf-body">
                         <div class="wf-row">
                             <span class="wf-index">02</span>
-                            <h3 class="wf-title">注册 MASQUE 凭证</h3>
-                            <span class="wf-state">待执行</span>
+                            <h3 class="wf-title">Registrar las credenciales de MASQUE</h3>
+                            <span class="wf-state">Pendiente</span>
                         </div>
-                        <p class="wf-desc">继续注册 MASQUE 设备凭证并写入存储。</p>
-                        <div class="wf-metric">等待前一步完成</div>
+                        <p class="wf-desc">Continúa con el registro de las credenciales del dispositivo MASQUE y las guarda en el almacenamiento.</p>
+                        <div class="wf-metric">Esperando a que termine el paso anterior</div>
                     </div>
                 </li>
             </ol>
@@ -689,12 +689,12 @@
         <div class="wf-modal-foot">
             <p class="wf-note">
                 <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                <span id="wf-foot-note">流程约需 10–40 秒，请保持页面打开；完成后窗口会保留结果供你确认。</span>
+                <span id="wf-foot-note">El proceso tarda unos 10–40 segundos; mantén la página abierta. Al terminar, la ventana mostrará el resultado para que lo confirmes.</span>
             </p>
             <button class="btn btn-primary" id="wf-done" type="button" disabled>
                 <svg class="icon" id="wf-done-icon" aria-hidden="true" hidden><use href="#i-check"></use></svg>
                 <span class="spinner" id="wf-done-spinner" aria-hidden="true"></span>
-                <span id="wf-done-text">执行中…</span>
+                <span id="wf-done-text">Ejecutando…</span>
             </button>
         </div>
     </div>
@@ -703,7 +703,7 @@
 <!-- 链式代理添加弹窗（仅版本达标后由 app.js 打开） -->
 <div class="modal-backdrop" id="chain-modal-backdrop" hidden>
     <div class="modal modal-chain" id="chain-modal" role="dialog" aria-modal="true" aria-labelledby="chain-modal-title" tabindex="-1">
-        <button class="modal-close" id="chain-modal-close" type="button" aria-label="关闭弹窗">
+        <button class="modal-close" id="chain-modal-close" type="button" aria-label="Cerrar ventana">
             <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg>
         </button>
         <div class="modal-head">
@@ -711,24 +711,24 @@
                 <svg class="icon"><use href="#i-zap"></use></svg>
             </div>
             <div class="modal-head-text">
-                <span class="modal-kicker">Chain Proxy</span>
-                <h2 class="modal-title" id="chain-modal-title">添加代理</h2>
+                <span class="modal-kicker">Proxy en cadena</span>
+                <h2 class="modal-title" id="chain-modal-title">Agregar proxy</h2>
             </div>
         </div>
 
-        <div class="mode-tabs" role="tablist" aria-label="添加方式">
+        <div class="mode-tabs" role="tablist" aria-label="Método para agregar">
             <button class="mode-tab is-active" id="chain-mode-custom" type="button" role="tab" aria-selected="true" aria-controls="chain-pane-custom">
                 <span class="mode-tab-ico" aria-hidden="true"><svg class="icon"><use href="#i-plug"></use></svg></span>
                 <span class="mode-tab-copy">
-                    <span class="mode-tab-name">自定义代理</span>
-                    <span class="mode-tab-sub">手工填写协议与地址</span>
+                    <span class="mode-tab-name">Proxy personalizado</span>
+                    <span class="mode-tab-sub">Escribe el protocolo y la dirección a mano</span>
                 </span>
             </button>
             <button class="mode-tab" id="chain-mode-cm" type="button" role="tab" aria-selected="false" aria-controls="chain-pane-cm">
                 <span class="mode-tab-ico" aria-hidden="true"><svg class="icon"><use href="#i-pool"></use></svg></span>
                 <span class="mode-tab-copy">
-                    <span class="mode-tab-name">CM 代理池</span>
-                    <span class="mode-tab-sub">按地区挑选，自动验证</span>
+                    <span class="mode-tab-name">Grupo de proxies CM</span>
+                    <span class="mode-tab-sub">Elige por región, con verificación automática</span>
                 </span>
             </button>
         </div>
@@ -741,13 +741,13 @@
                 <div class="sec">
                     <div class="sec-head">
                         <span class="sec-no">01</span>
-                        <span class="sec-name">节点标识</span>
+                        <span class="sec-name">Identificación del nodo</span>
                         <span class="sec-rule" aria-hidden="true"></span>
-                        <span class="sec-en">Name</span>
+                        <span class="sec-en">Nombre</span>
                     </div>
                     <label class="field" for="chain-name">
-                        <span class="field-label"><span>节点名称</span><em>必填，用于订阅内识别</em></span>
-                        <input class="input" id="chain-name" type="text" autocomplete="off" spellcheck="false" placeholder="例如 我的家宽-1" required aria-required="true">
+                        <span class="field-label"><span>Nombre del nodo</span><em>Obligatorio; sirve para identificarlo en la suscripción</em></span>
+                        <input class="input" id="chain-name" type="text" autocomplete="off" spellcheck="false" placeholder="Por ejemplo: mi-casa-1" required aria-required="true">
                     </label>
                     <p class="chain-error" id="chain-name-error" hidden></p>
                 </div>
@@ -756,14 +756,14 @@
                 <div class="sec">
                     <div class="sec-head">
                         <span class="sec-no">02</span>
-                        <span class="sec-name">代理地址</span>
+                        <span class="sec-name">Dirección del proxy</span>
                         <span class="sec-rule" aria-hidden="true"></span>
-                        <span class="sec-en">Endpoint</span>
+                        <span class="sec-en">Destino</span>
                     </div>
 
                     <div class="url-composer">
                         <label class="uc-proto">
-                            <span class="sr-only">代理协议</span>
+                            <span class="sr-only">Protocolo del proxy</span>
                             <select id="chain-protocol">
                                 <option value="socks5">SOCKS5</option>
                                 <option value="http">HTTP</option>
@@ -774,26 +774,26 @@
                         <span class="uc-sep" aria-hidden="true">://</span>
                         <div class="uc-addr">
                             <label class="uc-host">
-                                <span class="sr-only">代理服务器</span>
-                                <input id="chain-host" type="text" autocomplete="off" spellcheck="false" placeholder="IP 或域名（IPv6 直接填写）">
+                                <span class="sr-only">Servidor proxy</span>
+                                <input id="chain-host" type="text" autocomplete="off" spellcheck="false" placeholder="IP o dominio (para IPv6, escríbela directamente)">
                             </label>
                             <span class="uc-colon" aria-hidden="true">:</span>
                             <label class="uc-port">
-                                <span class="sr-only">代理端口</span>
+                                <span class="sr-only">Puerto del proxy</span>
                                 <input id="chain-port" type="text" inputmode="numeric" autocomplete="off" placeholder="1080">
                             </label>
                         </div>
                     </div>
 
                     <p class="url-preview" id="chain-url-preview" aria-live="polite">
-                        <span class="url-preview-k">连接串</span>
-                        <code id="chain-preview-code">socks5://&lt;服务器&gt;:&lt;端口&gt;</code>
+                        <span class="url-preview-k">Cadena de conexión</span>
+                        <code id="chain-preview-code">socks5://&lt;servidor&gt;:&lt;puerto&gt;</code>
                         <span class="url-preview-extra" id="chain-preview-extra"></span>
                     </p>
 
                     <p class="hint" id="chain-protocol-hint" hidden>
                         <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                        <span>HTTPS 代理：已开启跳过证书验证。</span>
+                        <span>Proxy HTTPS: la verificación del certificado está desactivada.</span>
                     </p>
                 </div>
 
@@ -802,21 +802,21 @@
                     <div class="auth-box">
                         <div class="sec-head">
                             <span class="sec-no">03</span>
-                            <span class="sec-name">认证</span>
-                            <span class="opt-tag">可选</span>
+                            <span class="sec-name">Autenticación</span>
+                            <span class="opt-tag">Opcional</span>
                             <span class="sec-rule" aria-hidden="true"></span>
-                            <span class="sec-en">Auth</span>
+                            <span class="sec-en">Acceso</span>
                         </div>
                         <div class="grid-2">
                             <label class="field" for="chain-username">
-                                <span class="field-label"><span>用户名</span></span>
-                                <input class="input" id="chain-username" type="text" autocomplete="off" spellcheck="false" placeholder="无则留空">
+                                <span class="field-label"><span>Usuario</span></span>
+                                <input class="input" id="chain-username" type="text" autocomplete="off" spellcheck="false" placeholder="Déjalo vacío si no aplica">
                             </label>
                             <label class="field" for="chain-password">
-                                <span class="field-label"><span>密码</span></span>
+                                <span class="field-label"><span>Contraseña</span></span>
                                 <span class="pass-wrap">
-                                    <input class="input" id="chain-password" type="password" autocomplete="new-password" placeholder="无则留空">
-                                    <button class="eye-btn" id="chain-pass-toggle" type="button" aria-label="显示密码" aria-pressed="false">
+                                    <input class="input" id="chain-password" type="password" autocomplete="new-password" placeholder="Déjalo vacío si no aplica">
+                                    <button class="eye-btn" id="chain-pass-toggle" type="button" aria-label="Mostrar la contraseña" aria-pressed="false">
                                         <svg class="icon" aria-hidden="true"><use href="#i-eye"></use></svg>
                                     </button>
                                 </span>
@@ -824,7 +824,7 @@
                         </div>
                         <p class="auth-note">
                             <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                            <span>两项需同时填写或同时留空；代理未启用账密认证时留空即可。</span>
+                            <span>Completa ambos campos o deja los dos vacíos; si el proxy no usa autenticación con usuario y contraseña, déjalos vacíos.</span>
                         </p>
                     </div>
                 </div>
@@ -838,9 +838,9 @@
             <!-- 底部操作栏：左「可用性验证」（次要）、右「添加」（主） -->
             <div class="form-footer">
                 <button class="btn" id="btn-chain-check" type="button">
-                    <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg><span id="btn-chain-check-text">可用性验证</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg><span id="btn-chain-check-text">Verificar disponibilidad</span>
                 </button>
-                <button class="btn btn-primary" id="btn-chain-submit" type="button" disabled>添加</button>
+                <button class="btn btn-primary" id="btn-chain-submit" type="button" disabled>Agregar</button>
             </div>
         </div>
 
@@ -848,29 +848,29 @@
         <div class="chain-pane" id="chain-pane-cm" role="tabpanel" aria-labelledby="chain-mode-cm" hidden>
             <div class="cm-toolbar">
                 <label class="cm-region" for="chain-cm-region">
-                    <span class="field-label"><span>地区</span></span>
+                    <span class="field-label"><span>Región</span></span>
                     <span class="select-wrap">
                         <select id="chain-cm-region" disabled>
-                            <option value="">请选择地区</option>
+                            <option value="">Selecciona una región</option>
                         </select>
                         <svg class="icon uc-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg>
                     </span>
                 </label>
                 <button class="btn" id="btn-chain-cm-load" type="button">
-                    <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>重新加载</span>
+                    <svg class="icon" aria-hidden="true"><use href="#i-refresh"></use></svg><span>Recargar</span>
                 </button>
             </div>
 
             <p class="cm-note">
                 <svg class="icon" aria-hidden="true"><use href="#i-info"></use></svg>
-                <span id="chain-cm-summary">选择地区后自动验证该地区的代理；毫秒数仅表示可用，不代表实际速度。</span>
+                <span id="chain-cm-summary">Al elegir una región, sus proxies se verifican automáticamente; los milisegundos solo indican disponibilidad, no la velocidad real.</span>
             </p>
 
             <div class="cm-subbar">
                 <div class="cm-subbar-left">
                     <label class="check-inline" for="chain-cm-only-usable">
                         <input id="chain-cm-only-usable" type="checkbox">
-                        <span>仅显示可用</span>
+                        <span>Mostrar solo los disponibles</span>
                     </label>
                 </div>
                 <span class="cm-count" id="chain-cm-status" hidden></span>
@@ -878,8 +878,8 @@
 
             <div class="cm-empty" id="chain-cm-empty">
                 <span class="cm-empty-ico" aria-hidden="true"><svg class="icon"><use href="#i-pool"></use></svg></span>
-                <p class="cm-empty-title">请先在上方选择地区</p>
-                <p class="cm-empty-desc">选定后会自动验证并列出该地区的代理。</p>
+                <p class="cm-empty-title">Primero selecciona una región arriba</p>
+                <p class="cm-empty-desc">Al seleccionarla, los proxies de esa región se verificarán y se mostrarán automáticamente.</p>
             </div>
 
             <div class="cm-list" id="chain-cm-list" hidden></div>

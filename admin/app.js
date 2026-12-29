@@ -24,8 +24,8 @@
     var PHASES = ["wg", "masque"];
     var PHASE_PCT = { wg: 50, masque: 100 };
     var STEP_LABEL = {
-        wg: "注册 WireGuard 凭证",
-        masque: "注册 MASQUE 凭证"
+        wg: "Registrar la credencial WireGuard",
+        masque: "Registrar la credencial MASQUE"
     };
 
     var state = {
@@ -296,7 +296,7 @@
         var oldText = span ? span.textContent : null;
         btn.classList.add("is-copied");
         if (use) use.setAttribute("href", "#i-check");
-        if (span) span.textContent = "已复制";
+        if (span) span.textContent = "Copiado";
         window.setTimeout(function () {
             btn.classList.remove("is-copied");
             if (use && oldHref) use.setAttribute("href", oldHref);
@@ -424,12 +424,12 @@
             }
             el.logList.scrollTop = el.logList.scrollHeight;
         }
-        if (el.logCount) el.logCount.textContent = state.logs.length + " 条";
+        if (el.logCount) el.logCount.textContent = state.logs.length + " registros";
     }
 
     function copyLogs() {
         if (!state.logs.length) {
-            toast("暂无可复制的日志", "info");
+            toast("No hay registros para copiar", "info");
             return;
         }
         var lines = [];
@@ -439,10 +439,10 @@
         }
         copyText(lines.join("\n")).then(function (ok) {
             if (ok) {
-                toast("日志已复制", "ok");
+                toast("Registros copiados", "ok");
                 flashCopied(el.btnCopyLogs);
             } else {
-                toast("复制失败，请手动选择日志复制", "err");
+                toast("No se pudo copiar; selecciona los registros y cópialos manualmente", "err");
             }
         });
     }
@@ -450,9 +450,9 @@
     function clearLogs() {
         state.logs = [];
         if (el.logList) el.logList.textContent = "";
-        if (el.logCount) el.logCount.textContent = "0 条";
-        log("日志已清空", "info");
-        toast("日志已清空", "info");
+        if (el.logCount) el.logCount.textContent = "0 registros";
+        log("Registros borrados", "info");
+        toast("Registros borrados", "info");
     }
 
     /* ------------------------------ 主题 ------------------------------ */
@@ -484,12 +484,12 @@
 
         function syncControls(theme) {
             var next = theme === "dark" ? "light" : "dark";
-            var nextLabel = next === "dark" ? "夜间模式" : "日间模式";
+            var nextLabel = next === "dark" ? "modo nocturno" : "modo diurno";
             var buttons = document.querySelectorAll("[data-theme-toggle]");
             for (var i = 0; i < buttons.length; i++) {
                 var btn = buttons[i];
-                btn.setAttribute("aria-label", "切换到" + nextLabel);
-                btn.setAttribute("title", "切换到" + nextLabel);
+                btn.setAttribute("aria-label", "Cambiar a " + nextLabel);
+                btn.setAttribute("title", "Cambiar a " + nextLabel);
                 var label = btn.querySelector("[data-theme-label]");
                 if (label) label.textContent = nextLabel;
             }
@@ -543,7 +543,7 @@
     function sessionExpired() {
         if (state.redirected) return;
         state.redirected = true;
-        log("会话已失效，请重新登录", "err");
+        log("La sesión venció; inicia sesión de nuevo", "err");
         window.setTimeout(function () {
             location.replace("/");
         }, 900);
@@ -577,7 +577,7 @@
         try {
             res = await fetch(path, init);
         } catch (e) {
-            throw new Error("网络请求失败：" + (e && e.message ? e.message : e));
+            throw new Error("Falló la solicitud de red: " + (e && e.message ? e.message : e));
         }
 
         var body = null;
@@ -626,13 +626,13 @@
         try {
             r = await api("/api/keys");
         } catch (e) {
-            log("读取凭证密钥失败：" + (e && e.message ? e.message : e), "err");
+            log("No se pudieron leer las claves de las credenciales: " + (e && e.message ? e.message : e), "err");
             state.keys = { wg: null, masque: null };
             return;
         }
 
         if (!r.ok) {
-            log("读取凭证密钥失败：" + errOf(r), "err");
+            log("No se pudieron leer las claves de las credenciales: " + errOf(r), "err");
             state.keys = { wg: null, masque: null };
             return;
         }
@@ -652,7 +652,7 @@
     async function loadStatus(quiet) {
         var r = await api("/api/status");
         if (!r.ok) {
-            log("读取状态失败：" + errOf(r), "err");
+            log("No se pudo leer el estado: " + errOf(r), "err");
             return null;
         }
         state.status = r.body || {};
@@ -665,7 +665,7 @@
         renderData();
 
         if (!quiet) {
-            log("状态已刷新：initialized=" + (state.status.initialized ? "true" : "false")
+            log("Estado actualizado: initialized=" + (state.status.initialized ? "true" : "false")
                 + "，rawBase=" + (state.status.rawBase || "-"), "info");
         }
         return state.status;
@@ -675,7 +675,7 @@
     async function loadSubToken() {
         var r = await api("/api/subtoken");
         if (!r.ok) {
-            log("读取订阅链接失败：" + errOf(r), "err");
+            log("No se pudo leer el enlace de suscripción: " + errOf(r), "err");
             return false;
         }
         state.subUrl = (r.body && r.body.subUrl) || "";
@@ -839,8 +839,8 @@
 
     function stepSummary(step) {
         var idx = PHASES.indexOf(step);
-        if (idx < 0) return "准备初始化流程…";
-        return "第 " + (idx + 1) + " / 2 步 · " + STEP_LABEL[step];
+        if (idx < 0) return "Preparando el proceso de inicialización…";
+        return "Paso " + (idx + 1) + " de 2 · " + STEP_LABEL[step];
     }
 
     /** 渲染某段凭证卡：设备 ID / 注册时间 / 公钥 / 私钥（明文展示）与按钮可用性。 */
@@ -859,11 +859,11 @@
         var chip = card.querySelector("[data-cred-state]");
         var chipText = card.querySelector("[data-cred-state-text]");
         if (chip) setClass(chip, "chip " + (has ? "is-ok" : "is-warn"));
-        if (chipText) chipText.textContent = has ? "已就绪" : "未注册";
+        if (chipText) chipText.textContent = has ? "Listo" : "Sin registrar";
 
         var devNode = card.querySelector('[data-field="device"]');
         if (devNode) {
-            devNode.textContent = has ? (summary.deviceId || "—") : "未注册";
+            devNode.textContent = has ? (summary.deviceId || "—") : "Sin registrar";
             devNode.classList.toggle("is-muted", !has);
         }
 
@@ -875,7 +875,7 @@
 
         var pubNode = card.querySelector('[data-field="pub"]');
         if (pubNode) {
-            pubNode.textContent = has ? (pubKey || "—") : "未注册";
+            pubNode.textContent = has ? (pubKey || "—") : "Sin registrar";
             pubNode.classList.toggle("is-empty", !has || !pubKey);
             /* 单行省略号展示，完整值挂在 title 悬停可见；无密钥时清空避免无意义提示 */
             if (has && pubKey) pubNode.title = pubKey;
@@ -884,7 +884,7 @@
 
         var privNode = card.querySelector('[data-field="priv"]');
         if (privNode) {
-            privNode.textContent = has ? (privKey || "—") : "未注册";
+            privNode.textContent = has ? (privKey || "—") : "Sin registrar";
             privNode.classList.toggle("is-empty", !has || !privKey);
             /* 与公钥同构：单行省略号展示，完整明文挂在 title 悬停可见；无密钥时清空避免无意义提示 */
             if (has && privKey) privNode.title = privKey;
@@ -915,34 +915,34 @@
         /* 页头标题旁的状态胶囊 */
         if (state.running) {
             setClass(el.globalStatus, "status-pill is-accent");
-            el.globalStatusText.textContent = "初始化流程运行中";
+            el.globalStatusText.textContent = "Inicialización en curso";
         } else if (!loaded) {
             setClass(el.globalStatus, "status-pill");
-            el.globalStatusText.textContent = "正在读取状态…";
+            el.globalStatusText.textContent = "Leyendo el estado…";
         } else if (count === 0) {
             setClass(el.globalStatus, "status-pill is-warn");
-            el.globalStatusText.textContent = "等待初始化";
+            el.globalStatusText.textContent = "Esperando inicialización";
         } else if (!ready) {
             setClass(el.globalStatus, "status-pill is-warn");
-            el.globalStatusText.textContent = "凭证待补齐";
+            el.globalStatusText.textContent = "Faltan credenciales";
         } else {
             setClass(el.globalStatus, "status-pill is-ok");
-            el.globalStatusText.textContent = "服务运行正常";
+            el.globalStatusText.textContent = "Servicio funcionando bien";
         }
 
         /* 概览 1：凭证状态 */
         if (!loaded && !state.running) {
             setClass(el.statCredsCard, "stat");
             el.statCredsValue.textContent = "— / 2";
-            el.statCredsUnit.textContent = "读取中";
+            el.statCredsUnit.textContent = "Leyendo";
             setClass(el.statWg, "mini-state is-off");
             setClass(el.statMasque, "mini-state is-off");
         } else {
             setClass(el.statCredsCard, "stat" + (count === 2 ? " is-ok" : (state.running ? " is-accent" : " is-warn")));
             el.statCredsValue.textContent = count + " / 2";
             el.statCredsUnit.textContent = count === 2
-                ? "已就绪"
-                : (count === 1 ? "待补齐" : (state.running ? "注册中" : "未注册"));
+                ? "Listo"
+                : (count === 1 ? "Por completar" : (state.running ? "Registrando" : "Sin registrar"));
             setClass(el.statWg, "mini-state" + (wg ? "" : " is-off"));
             setClass(el.statMasque, "mini-state" + (masque ? "" : " is-off"));
         }
@@ -950,18 +950,18 @@
         /* 概览 2：订阅链接（链接本身有效 ⇔ 两类凭证齐全且已拿到 subUrl） */
         if (subReady) {
             setClass(el.statSubCard, "stat is-ok");
-            el.statSubValue.textContent = "有效";
-            el.statSubText.textContent = "1 条生效中";
+            el.statSubValue.textContent = "Válido";
+            el.statSubText.textContent = "1 activo";
             el.statSubMask.textContent = "token ····" + tokenTail(state.subUrl);
         } else if (!loaded && !state.subUrl) {
             setClass(el.statSubCard, "stat");
-            el.statSubValue.textContent = "读取中";
-            el.statSubText.textContent = "正在读取订阅链接";
+            el.statSubValue.textContent = "Leyendo";
+            el.statSubText.textContent = "Leyendo el enlace de suscripción";
             el.statSubMask.textContent = "token ····";
         } else {
             setClass(el.statSubCard, "stat is-warn");
-            el.statSubValue.textContent = "未就绪";
-            el.statSubText.textContent = state.subUrl ? "凭证补齐后可拉取" : "初始化后生成";
+            el.statSubValue.textContent = "No está listo";
+            el.statSubText.textContent = state.subUrl ? "Disponible cuando estén las dos credenciales" : "Se genera al inicializar";
             el.statSubMask.textContent = state.subUrl ? "token ····" + tokenTail(state.subUrl) : "token ····";
         }
 
@@ -980,14 +980,14 @@
 
         if (state.running) {
             setClass(el.statInitCard, "stat is-accent");
-            el.statInitValue.textContent = "进行中";
+            el.statInitValue.textContent = "En curso";
             el.statInitUnit.textContent = "";
             el.statInitTime.textContent = stepSummary(state.activeStep);
         } else if (lastInit) {
             setClass(el.statInitCard, "stat");
             el.statInitValue.textContent = (lastInit.ms / 1000).toFixed(1);
-            el.statInitUnit.textContent = "秒";
-            el.statInitTime.textContent = fmtShort(lastInit.at) + " 完成";
+            el.statInitUnit.textContent = "s";
+            el.statInitTime.textContent = fmtShort(lastInit.at) + " completado";
         } else {
             var ts = Math.max(Number(wg && wg.ts) || 0, Number(masque && masque.ts) || 0);
             if (ts > 0) {
@@ -995,22 +995,22 @@
                 setClass(el.statInitCard, "stat");
                 el.statInitValue.textContent = fmtHHMM(ts);
                 el.statInitUnit.textContent = "";
-                el.statInitTime.textContent = fmtDate(ts) + " 注册";
+                el.statInitTime.textContent = fmtDate(ts) + " registrado";
             } else {
                 setClass(el.statInitCard, "stat is-warn");
                 el.statInitValue.textContent = "—";
-                el.statInitUnit.textContent = "尚未初始化";
-                el.statInitTime.textContent = "点击初始化开始";
+                el.statInitUnit.textContent = "Sin inicializar";
+                el.statInitTime.textContent = "Pulsa Inicializar para empezar";
             }
         }
 
         /* WARP 凭证面板 */
         if (!loaded && !state.running) {
             setClass(el.credBadge, "chip is-muted");
-            el.credBadgeText.textContent = "读取中";
+            el.credBadgeText.textContent = "Leyendo";
         } else {
             setClass(el.credBadge, "chip " + (count === 2 ? "is-ok" : (count === 1 || state.running ? "is-accent" : "is-warn")));
-            el.credBadgeText.textContent = count + " / 2 " + (count === 2 ? "就绪" : (count === 1 ? "部分就绪" : "待注册"));
+            el.credBadgeText.textContent = count + " / 2 " + (count === 2 ? "listas" : (count === 1 ? "parcial" : "por registrar"));
         }
         renderCred("wg");
         renderCred("masque");
@@ -1018,31 +1018,31 @@
         /* 凭证卡副标题的节点数来自同一份公开统计（未取到时保留 HTML 内置静态默认值） */
         if (state.stats) {
             if (el.credWgNodes) {
-                el.credWgNodes.textContent = "AmneziaWG · " + state.stats.AmneziaWG + " 个节点";
+                el.credWgNodes.textContent = "AmneziaWG · " + state.stats.AmneziaWG + " nodos";
             }
             if (el.credMasqueNodes) {
                 el.credMasqueNodes.textContent = "MASQUE H2 / H3 · "
-                    + (state.stats.MASQUE_H2 + state.stats.MASQUE_H3) + " 个节点";
+                    + (state.stats.MASQUE_H2 + state.stats.MASQUE_H3) + " nodos";
             }
         }
 
         /* 订阅分发面板 */
         if (subReady) {
             setClass(el.subBadge, "chip is-ok");
-            el.subBadgeText.textContent = "有效";
+            el.subBadgeText.textContent = "Válido";
         } else if (!loaded && !state.subUrl) {
             setClass(el.subBadge, "chip is-muted");
-            el.subBadgeText.textContent = "读取中";
+            el.subBadgeText.textContent = "Leyendo";
         } else {
             setClass(el.subBadge, "chip is-warn");
-            el.subBadgeText.textContent = "未就绪";
+            el.subBadgeText.textContent = "No está listo";
         }
         // 只有「凭证齐全 + 已拿到 subUrl」才展示 / 允许复制这条链接：
         // 否则 /api/subtoken 虽已生成 token，但 /sub 必然 404，展示出来自相矛盾。
         if (el.subUrl && document.activeElement !== el.subUrl) {
             el.subUrl.value = subReady ? state.subUrl : "";
         }
-        el.subUrl.placeholder = "完成初始化后生成订阅链接";
+        el.subUrl.placeholder = "El enlace de suscripción se genera al completar la inicialización";
         el.btnCopySub.disabled = !subReady;
         el.btnImportClash.disabled = !subReady;
         el.btnImportShadowrocket.disabled = !subReady;
@@ -1050,19 +1050,19 @@
 
         /* 初始化入口（位于 WARP 凭证面板底部） */
         if (state.running) {
-            el.credActionNote.textContent = "初始化流程运行中，请在弹出的窗口中查看进度。";
+            el.credActionNote.textContent = "La inicialización está en curso; mira el progreso en la ventana emergente.";
         } else if (!loaded) {
-            el.credActionNote.textContent = "正在读取实例状态…";
+            el.credActionNote.textContent = "Leyendo el estado de la instancia…";
         } else if (ready) {
-            el.credActionNote.textContent = "需要刷新凭证时再执行初始化，流程会重新注册并覆盖当前凭证。";
+            el.credActionNote.textContent = "Vuelve a inicializar solo si necesitas renovar las credenciales: el proceso las registrará de nuevo y reemplazará las actuales.";
         } else {
-            el.credActionNote.textContent = "尚未初始化：完成流程后会生成两类凭证与订阅链接。";
+            el.credActionNote.textContent = "Sin inicializar: al completar el proceso se generarán las dos credenciales y el enlace de suscripción.";
         }
 
         el.btnInit.disabled = state.running || !loaded;
         el.btnInitIcon.hidden = state.running;
         el.btnInitSpinner.hidden = !state.running;
-        el.btnInitText.textContent = state.running ? "初始化中…" : (ready ? "重新初始化" : "初始化注册");
+        el.btnInitText.textContent = state.running ? "Inicializando…" : (ready ? "Reinicializar" : "Inicializar y registrar");
         el.btnInit.setAttribute("aria-busy", state.running ? "true" : "false");
     }
 
@@ -1081,18 +1081,18 @@
             lastQrUrl = "";
             el.qrFrame.classList.add("is-empty");
             el.subQrBox.textContent = "";
-            el.qrCaptionText.textContent = "初始化后生成";
+            el.qrCaptionText.textContent = "Se genera al inicializar";
             return;
         }
 
         el.qrFrame.classList.remove("is-empty");
-        el.qrCaptionText.textContent = "手机扫码导入";
+        el.qrCaptionText.textContent = "Escanea con el teléfono para importar";
         if (!force && lastQrUrl === state.subUrl) return;
 
         el.subQrBox.textContent = "";
         if (!window.WarpQR || typeof window.WarpQR.toSvg !== "function") {
             lastQrUrl = "";
-            log("二维码组件未加载，已跳过二维码生成", "err");
+            log("El componente de código QR no cargó; se omitió la generación del QR", "err");
             return;
         }
         try {
@@ -1106,7 +1106,7 @@
             lastQrUrl = state.subUrl;
         } catch (e) {
             lastQrUrl = "";
-            log("生成二维码失败：" + (e && e.message ? e.message : e), "err");
+            log("No se pudo generar el código QR: " + (e && e.message ? e.message : e), "err");
         }
     }
 
@@ -1194,8 +1194,8 @@
             // 条款同意区：每次打开都先重置（复选框未勾选、不残留上次的同意状态）
             resetConsent(!!opts.requireConsent);
 
-            el.modalKicker.textContent = opts.kicker || "Confirm";
-            el.modalTitle.textContent = opts.title || "确认操作";
+            el.modalKicker.textContent = opts.kicker || "Confirmar";
+            el.modalTitle.textContent = opts.title || "Confirmar acción";
             el.modalDesc.textContent = opts.desc || "";
             setClass(el.modalIcon, "modal-icon" + (opts.iconClass ? " " + opts.iconClass : ""));
             el.modalIconUse.setAttribute("href", "#" + (opts.icon || "i-alert-triangle"));
@@ -1203,7 +1203,7 @@
             el.modalImpactList.textContent = "";
             if (opts.impact && opts.impact.length) {
                 el.modalImpact.hidden = false;
-                el.modalImpactTitle.textContent = opts.impactTitle || "影响范围";
+                el.modalImpactTitle.textContent = opts.impactTitle || "Qué va a pasar";
                 for (var i = 0; i < opts.impact.length; i++) {
                     el.modalImpactList.appendChild(buildImpactItem(opts.impact[i]));
                 }
@@ -1211,8 +1211,8 @@
                 el.modalImpact.hidden = true;
             }
 
-            el.modalCancel.textContent = opts.cancelText || "取消";
-            el.modalConfirm.textContent = opts.confirmText || "确认";
+            el.modalCancel.textContent = opts.cancelText || "Cancelar";
+            el.modalConfirm.textContent = opts.confirmText || "Confirmar";
             setClass(el.modalConfirm, "btn " + (opts.confirmClass || "btn-primary"));
             // 需要同意条款时确认按钮初始禁用，勾选后由复选框的 change 处理器启用
             el.modalConfirm.disabled = modalState.requireConsent;
@@ -1320,14 +1320,14 @@
         setClass(node, "wf-step is-" + status);
         var stateNode = node.querySelector(".wf-state");
         var metricNode = node.querySelector(".wf-metric");
-        var defaults = { pending: "待执行", active: "进行中", done: "已完成", error: "失败" };
-        if (stateNode) stateNode.textContent = stateText || defaults[status] || "待执行";
+        var defaults = { pending: "Pendiente", active: "En curso", done: "Completado", error: "Falló" };
+        if (stateNode) stateNode.textContent = stateText || defaults[status] || "Pendiente";
         if (metricNode && metricText !== undefined) metricNode.textContent = metricText;
     }
 
     function resetSteps() {
-        setStep("wg", "pending", "等待开始");
-        setStep("masque", "pending", "等待前一步完成");
+        setStep("wg", "pending", "Esperando para empezar");
+        setStep("masque", "pending", "Esperando a que termine el paso anterior");
     }
 
     function paintProgress(percent, title, stepCount, estimate) {
@@ -1351,7 +1351,7 @@
         el.wfDone.disabled = true;
         el.wfDoneIcon.hidden = true;
         el.wfDoneSpinner.hidden = false;
-        el.wfDoneText.textContent = "执行中…";
+        el.wfDoneText.textContent = "Ejecutando…";
     }
 
     function openWorkflowModal() {
@@ -1359,9 +1359,9 @@
         wfModalState.open = true;
         wfModalState.done = false;
 
-        el.wfTitle.textContent = "正在初始化";
-        el.wfDesc.textContent = "依次注册 WireGuard 与 MASQUE 凭证。执行期间请保持页面打开。";
-        el.wfFootNote.textContent = "流程约需 10–40 秒，请保持页面打开；完成后窗口会保留结果供你确认。";
+        el.wfTitle.textContent = "Inicializando";
+        el.wfDesc.textContent = "Se registrarán las credenciales WireGuard y MASQUE, una tras otra. Mantén la página abierta mientras tanto.";
+        el.wfFootNote.textContent = "El proceso tarda unos 10–40 segundos; mantén la página abierta. Al terminar, la ventana mostrará el resultado para que lo confirmes.";
         setWfRunningChrome();
 
         el.wfBackdrop.hidden = false;
@@ -1393,39 +1393,39 @@
             el.wfDoneIcon.hidden = false;
             var doneUse = el.wfDoneIcon.querySelector("use");
             if (doneUse) doneUse.setAttribute("href", "#i-check");
-            el.wfDoneText.textContent = "完成";
-            el.wfTitle.textContent = "初始化完成";
-            el.wfDesc.textContent = "两类凭证与订阅链接均已就绪，可以关闭窗口继续使用。";
-            el.wfFootNote.textContent = "流程已完成；关闭窗口后即可复制或扫码导入订阅。";
-            paintWfBadge("ok", "已完成", false);
-            paintProgress(100, "全部步骤已完成", "2 / 2 步", "耗时 " + (ms / 1000).toFixed(1) + " 秒");
+            el.wfDoneText.textContent = "Listo";
+            el.wfTitle.textContent = "Inicialización completada";
+            el.wfDesc.textContent = "Las dos credenciales y el enlace de suscripción están listos; puedes cerrar la ventana y seguir usando el panel.";
+            el.wfFootNote.textContent = "Proceso completado; cierra la ventana para copiar la suscripción o importarla escaneando el QR.";
+            paintWfBadge("ok", "Completado", false);
+            paintProgress(100, "Todos los pasos completados", "2 de 2 pasos", "Tiempo: " + (ms / 1000).toFixed(1) + " segundos");
         } else {
             // 兼容两种入参：字符串（中断原因）与明细对象（逐阶段注册后的汇总）
             var detail = info && typeof info === "object"
                 ? info
-                : { message: info || "未知错误", partial: false, okCount: 0, total: 0, allFailed: false };
-            var message = detail.message || "未知错误";
+                : { message: info || "Error desconocido", partial: false, okCount: 0, total: 0, allFailed: false };
+            var message = detail.message || "Error desconocido";
 
             el.wfDoneIcon.hidden = true;
-            el.wfDoneText.textContent = "关闭";
-            el.wfTitle.textContent = "初始化未完成";
+            el.wfDoneText.textContent = "Cerrar";
+            el.wfTitle.textContent = "Inicialización incompleta";
 
             if (typeof detail.ms === "number" && detail.ms > 0) {
-                el.wfEstimate.textContent = "耗时 " + (detail.ms / 1000).toFixed(1) + " 秒";
+                el.wfEstimate.textContent = "Tiempo: " + (detail.ms / 1000).toFixed(1) + " segundos";
             } else {
-                el.wfEstimate.textContent = "已中断";
+                el.wfEstimate.textContent = "Interrumpido";
             }
 
             if (detail.partial) {
                 // 部分阶段成功：如实说明本次已写入几个阶段，不把成功的结果说成没发生
-                el.wfDesc.textContent = "部分阶段未完成：" + message + "。本次已成功写入 "
-                    + detail.okCount + " / " + detail.total + " 个阶段；请关闭窗口查看运行日志后重试补齐。";
-                el.wfFootNote.textContent = "可以关闭窗口，在运行日志中查看失败原因后重试补齐缺失阶段。";
-                paintWfBadge("warn", "部分完成", false);
+                el.wfDesc.textContent = "Algunas etapas no se completaron: " + message + ". En esta ocasión se guardaron "
+                    + detail.okCount + " / " + detail.total + " etapas; cierra la ventana, revisa el registro de actividad e inténtalo de nuevo para completar lo que falta.";
+                el.wfFootNote.textContent = "Puedes cerrar la ventana, ver la causa del fallo en el registro de actividad e intentarlo de nuevo para completar las etapas que faltan.";
+                paintWfBadge("warn", "Completado en parte", false);
             } else {
-                el.wfDesc.textContent = "流程中断：" + message + "。请关闭窗口查看运行日志后重试。";
-                el.wfFootNote.textContent = "可以关闭窗口，在运行日志中查看失败原因后重试。";
-                paintWfBadge("danger", detail.allFailed ? "未完成" : "已中断", false);
+                el.wfDesc.textContent = "Proceso interrumpido: " + message + ". Cierra la ventana, revisa el registro de actividad e inténtalo de nuevo.";
+                el.wfFootNote.textContent = "Puedes cerrar la ventana, ver la causa del fallo en el registro de actividad e intentarlo de nuevo.";
+                paintWfBadge("danger", detail.allFailed ? "Sin completar" : "Interrumpido", false);
             }
         }
 
@@ -1499,7 +1499,7 @@
      * @returns {Promise<any>} /api/reg 响应体
      */
     async function registerStage(stage) {
-        log("开始注册阶段 " + stage, "info");
+        log("Iniciando el registro de la etapa " + stage, "info");
 
         var r;
         try {
@@ -1512,14 +1512,14 @@
             throw new Error(e && e.message ? e.message : String(e));
         }
 
-        if (r.status === 401) throw new Error("会话已失效，请重新登录");
+        if (r.status === 401) throw new Error("La sesión venció; inicia sesión de nuevo");
 
         if (!r.ok) {
             var msg = errOf(r);
-            log("阶段 " + stage + " 失败：" + msg, "err");
+            log("Etapa " + stage + " falló: " + msg, "err");
             if (r.body && r.body.tries && r.body.tries.length) {
                 for (var t = 0; t < r.body.tries.length; t++) {
-                    log("尝试记录：" + r.body.tries[t], "err");
+                    log("Intento registrado: " + r.body.tries[t], "err");
                 }
             }
             throw new Error(msg);
@@ -1528,11 +1528,11 @@
         var b = r.body || {};
         var summary = stage === "wg" ? b.wg : b.masque;
         var elapsed = Number(b.elapsed) || 0;
-        log("阶段 " + stage + " 成功：deviceId=" + ((summary && summary.deviceId) || "?")
-            + "，上游请求 " + (b.tried || 0) + " 次，耗时 " + elapsed + "ms", "ok");
+        log("Etapa " + stage + " lista: deviceId=" + ((summary && summary.deviceId) || "?")
+            + ", solicitudes al servicio de registro: " + (b.tried || 0) + ", tiempo: " + elapsed + "ms", "ok");
         if (b.partial && b.errors && b.errors.length) {
             for (var k = 0; k < b.errors.length; k++) {
-                log("部分失败[" + b.errors[k].stage + "]：" + b.errors[k].message, "err");
+                log("Fallo parcial [" + b.errors[k].stage + "]: " + b.errors[k].message, "err");
             }
         }
         return b;
@@ -1557,11 +1557,11 @@
         renderData();
         resetSteps();
         openWorkflowModal();
-        paintWfBadge("accent", "进行中", true);
-        paintProgress(0, "准备初始化流程…", "0 / 2 步", "预计 10–40 秒");
-        log("初始化流程开始：" + (stagesToRun.length === 2
-            ? "重新注册全部凭证"
-            : "补注册 " + (stagesToRun.length ? stagesToRun.join("、") : "无") + " 阶段"), "info");
+        paintWfBadge("accent", "En curso", true);
+        paintProgress(0, "Preparando el proceso de inicialización…", "0 de 2 pasos", "Tiempo estimado: 10–40 segundos");
+        log("Inicio del proceso de inicialización: " + (stagesToRun.length === 2
+            ? "registrar de nuevo todas las credenciales"
+            : "registrar las etapas que faltan (" + (stagesToRun.length ? stagesToRun.join(", ") : "ninguna") + ")"), "info");
 
         try {
             /* 两步逐阶段注册：单阶段失败不阻断另一段 */
@@ -1573,23 +1573,23 @@
 
                 if (stagesToRun.indexOf(st) < 0) {
                     // 该阶段已有可用凭证：跳过而不是重复注册
-                    setStep(st, "done", "已有凭证，无需重复注册", "已存在");
-                    paintProgress(endPct, undefined, stepNo + " / 2 步");
-                    log("阶段 " + st + " 已有凭证，跳过注册", "info");
+                    setStep(st, "done", "Ya hay credencial; no hace falta registrarla otra vez", "Ya existe");
+                    paintProgress(endPct, undefined, stepNo + " de 2 pasos");
+                    log("Etapa " + st + " ya tiene credencial; se omite el registro", "info");
                     continue;
                 }
 
                 currentStep = st;
                 state.activeStep = st;
-                setStep(st, "active", "正在注册 "
-                    + (st === "wg" ? "WireGuard" : "MASQUE") + " 凭证…");
-                paintProgress(endPct - 25, "正在执行第 " + stepNo + " / 2 步：" + STEP_LABEL[st], (stepNo - 1) + " / 2 步");
+                setStep(st, "active", "Registrando la credencial "
+                    + (st === "wg" ? "WireGuard" : "MASQUE") + "…");
+                paintProgress(endPct - 25, "Ejecutando el paso " + stepNo + " de 2: " + STEP_LABEL[st], (stepNo - 1) + " de 2 pasos");
                 renderData();
 
                 try {
                     var regBody = await registerStage(st);
                     var regMs = Number(regBody && regBody.elapsed) || 0;
-                    setStep(st, "done", "已就绪 · 耗时 " + (regMs / 1000).toFixed(1) + " 秒");
+                    setStep(st, "done", "Listo · Tiempo: " + (regMs / 1000).toFixed(1) + " segundos");
                     regResults.push({ stage: st, ok: true, message: "" });
                     // 每完成一段就刷新一次，面板与日志同步反映真实进度
                     await loadStatus(true);
@@ -1598,14 +1598,14 @@
                     // 会话已失效没有继续的意义：交给外层 catch 统一收尾（那里会跳回登录页）
                     if (state.redirected) throw stepErr;
                     var stepMsg = stepErr && stepErr.message ? stepErr.message : String(stepErr);
-                    setStep(st, "error", "注册失败，详见运行日志");
+                    setStep(st, "error", "El registro falló; mira el registro de actividad");
                     regResults.push({ stage: st, ok: false, message: stepMsg });
-                    log("阶段 " + st + "（" + (st === "wg" ? "WireGuard" : "MASQUE")
-                        + "）未能完成：" + stepMsg + "；继续执行后续阶段", "err");
+                    log("Etapa " + st + " (" + (st === "wg" ? "WireGuard" : "MASQUE")
+                        + ") no se pudo completar: " + stepMsg + "; se continúa con las etapas siguientes", "err");
                 }
 
                 // 失败也推进到本阶段锚点，保证后续阶段进度不倒退
-                paintProgress(endPct, undefined, stepNo + " / 2 步");
+                paintProgress(endPct, undefined, stepNo + " de 2 pasos");
                 renderData();
             }
 
@@ -1623,7 +1623,7 @@
                 state.activeStep = null;
                 saveLastInit(elapsedMs);
                 finishWorkflowModal(true, { ms: elapsedMs });
-                log("初始化流程完成：耗时 " + (elapsedMs / 1000).toFixed(1) + " 秒，凭证与订阅链接已刷新", "ok");
+                log("Proceso de inicialización completado: tiempo " + (elapsedMs / 1000).toFixed(1) + " segundos; credenciales y enlace de suscripción actualizados", "ok");
             } else {
                 /* 部分或全部阶段失败：不写 warp.lastInit，如实展示已成功/失败的阶段 */
                 state.running = false;
@@ -1631,18 +1631,18 @@
 
                 var failText = "";
                 for (var f = 0; f < failed.length; f++) {
-                    failText += (f ? "；" : "") + (failed[f].stage === "wg" ? "WireGuard" : "MASQUE")
-                        + "：" + failed[f].message;
+                    failText += (f ? "; " : "") + (failed[f].stage === "wg" ? "WireGuard" : "MASQUE")
+                        + ": " + failed[f].message;
                 }
                 var okLabels = "";
                 for (var k = 0; k < succeeded.length; k++) {
-                    okLabels += (k ? "、" : "") + (succeeded[k] === "wg" ? "WireGuard" : "MASQUE");
+                    okLabels += (k ? ", " : "") + (succeeded[k] === "wg" ? "WireGuard" : "MASQUE");
                 }
 
-                paintProgress(100, "流程已结束，存在未完成的阶段", "2 / 2 步");
-                log("初始化流程结束：成功 " + succeeded.length + " / " + regResults.length + " 阶段"
-                    + (okLabels ? "（" + okLabels + "）" : "") + "，失败 " + failed.length + " 阶段，耗时 "
-                    + (elapsedMs / 1000).toFixed(1) + " 秒", "err");
+                paintProgress(100, "El proceso terminó con etapas sin completar", "2 de 2 pasos");
+                log("Fin del proceso de inicialización: correctas " + succeeded.length + " / " + regResults.length + " etapas"
+                    + (okLabels ? " (" + okLabels + ")" : "") + ", fallidas " + failed.length + " etapas, tiempo "
+                    + (elapsedMs / 1000).toFixed(1) + " segundos", "err");
                 finishWorkflowModal(false, {
                     message: failText,
                     partial: succeeded.length > 0,
@@ -1658,23 +1658,23 @@
                 await refreshAll(true);
                 renderQr(true);
             } catch (e3) {
-                log("刷新面板数据失败：" + (e3 && e3.message ? e3.message : e3), "err");
+                log("No se pudieron actualizar los datos del panel: " + (e3 && e3.message ? e3.message : e3), "err");
             }
             renderData();
         } catch (e) {
             var failMsg = e && e.message ? e.message : String(e);
             state.running = false;
             state.activeStep = null;
-            setStep(currentStep, "error", "执行失败，请查看运行日志");
-            el.wfSummaryTitle.textContent = "流程已中断，未完成";
-            paintWfBadge("danger", "已中断", false);
-            log("初始化流程中断：" + failMsg, "err");
+            setStep(currentStep, "error", "La ejecución falló; revisa el registro de actividad");
+            el.wfSummaryTitle.textContent = "Proceso interrumpido, sin completar";
+            paintWfBadge("danger", "Interrumpido", false);
+            log("Proceso de inicialización interrumpido: " + failMsg, "err");
             finishWorkflowModal(false, failMsg);
             try {
                 await refreshAll(true);
                 renderQr(true);
             } catch (e2) {
-                log("刷新状态失败：" + (e2 && e2.message ? e2.message : e2), "err");
+                log("No se pudo actualizar el estado: " + (e2 && e2.message ? e2.message : e2), "err");
             }
             renderData();
         }
@@ -1696,8 +1696,8 @@
             renderData();
         }
         if (!state.status) {
-            log("无法读取当前状态，请稍后重试", "err");
-            toast("无法读取当前状态，请稍后重试", "err");
+            log("No se pudo leer el estado actual; inténtalo de nuevo en un momento", "err");
+            toast("No se pudo leer el estado actual; inténtalo de nuevo en un momento", "err");
             return;
         }
 
@@ -1710,17 +1710,17 @@
                 kicker: "Critical Operation",
                 icon: "i-refresh",
                 iconClass: "is-accent",
-                title: "重新初始化全部凭证？",
-                desc: "覆盖当前的 WireGuard 与 MASQUE 凭证。",
-                impactTitle: "影响范围",
+                title: "¿Reinicializar todas las credenciales?",
+                desc: "Se reemplazarán las credenciales actuales de WireGuard y MASQUE.",
+                impactTitle: "Qué va a pasar",
                 impact: [
-                    { text: "WireGuard 与 MASQUE 凭证将被覆盖", icon: "i-key", tone: "is-danger" },
-                    { text: "已导入的客户端需要重新拉取订阅", icon: "i-refresh", tone: "is-accent" },
-                    { text: "流程约需 10–40 秒，取决于注册服务响应速度", icon: "i-clock", tone: "" }
+                    { text: "Las credenciales WireGuard y MASQUE serán reemplazadas", icon: "i-key", tone: "is-danger" },
+                    { text: "Los clientes que ya importaron la suscripción tendrán que descargarla de nuevo", icon: "i-refresh", tone: "is-accent" },
+                    { text: "El proceso tarda unos 10–40 segundos, según la velocidad de respuesta del servicio de registro", icon: "i-clock", tone: "" }
                 ],
-                confirmText: "重新初始化",
+                confirmText: "Reinicializar",
                 confirmClass: "btn-primary",
-                cancelText: "取消",
+                cancelText: "Cancelar",
                 requireConsent: true
             });
             if (!ok) return;
@@ -1733,17 +1733,17 @@
                 kicker: "Initialization",
                 icon: "i-zap",
                 iconClass: "is-accent",
-                title: "开始初始化注册？",
-                desc: "将依次注册 WireGuard 与 MASQUE 凭证，注册请求会自动选择可用的注册服务。",
-                impactTitle: "流程说明",
+                title: "¿Empezar la inicialización y el registro?",
+                desc: "Se registrarán las credenciales WireGuard y MASQUE, una tras otra; la solicitud elegirá automáticamente un servicio de registro disponible.",
+                impactTitle: "Cómo es el proceso",
                 impact: [
-                    { text: "注册请求会自动切换可用通道，失败时自动重试", icon: "i-nodes", tone: "is-accent" },
-                    { text: "注册 " + stages.length + " 个凭证，完成后生成订阅链接", icon: "i-shield", tone: "is-accent" },
-                    { text: "通常需要 10–40 秒，页面会分步显示进度", icon: "i-clock", tone: "" }
+                    { text: "La solicitud de registro cambia sola a un canal disponible y reintenta automáticamente si falla", icon: "i-nodes", tone: "is-accent" },
+                    { text: "Registrar " + stages.length + " credenciales; al terminar se genera el enlace de suscripción", icon: "i-shield", tone: "is-accent" },
+                    { text: "Normalmente tarda 10–40 segundos; la página muestra el progreso paso a paso", icon: "i-clock", tone: "" }
                 ],
-                confirmText: "开始初始化",
+                confirmText: "Empezar la inicialización",
                 confirmClass: "btn-primary",
-                cancelText: "取消",
+                cancelText: "Cancelar",
                 requireConsent: true
             });
             if (!ok) return;
@@ -1756,47 +1756,47 @@
 
     async function copySub() {
         if (!allReady() || !state.subUrl) {
-            toast("订阅链接尚未就绪，请先完成初始化", "info");
+            toast("El enlace de suscripción aún no está listo; completa primero la inicialización", "info");
             return;
         }
         var ok = await copyText(state.subUrl);
         if (ok) {
-            log("订阅链接已复制到剪贴板", "ok");
-            toast("订阅链接已复制", "ok");
+            log("Enlace de suscripción copiado al portapapeles", "ok");
+            toast("Enlace de suscripción copiado", "ok");
             flashCopied(el.btnCopySub);
         } else {
-            log("订阅链接复制失败，请手动选中输入框内容复制", "err");
-            toast("复制失败，请手动选中链接复制", "err");
+            log("No se pudo copiar el enlace de suscripción; selecciona el contenido del campo y cópialo manualmente", "err");
+            toast("No se pudo copiar; selecciona el enlace y cópialo manualmente", "err");
         }
     }
 
     function importClash() {
         if (!allReady() || !state.subUrl) {
-            toast("订阅链接尚未就绪，请先完成初始化", "info");
+            toast("El enlace de suscripción aún no está listo; completa primero la inicialización", "info");
             return;
         }
         // 走 clash:// 协议直接唤起客户端导入，不新开标签页
         window.location.href = "clash://install-config?url=" + encodeURIComponent(state.subUrl);
-        log("正在唤起 Clash 客户端导入订阅", "info");
+        log("Abriendo el cliente Clash para importar la suscripción", "info");
     }
 
     function importShadowrocket() {
         if (!allReady() || !state.subUrl) {
-            toast("订阅链接尚未就绪，请先完成初始化", "info");
+            toast("El enlace de suscripción aún no está listo; completa primero la inicialización", "info");
             return;
         }
         // 走 shadowrocket://add/sub:// 唤起小火箭添加订阅（同一订阅地址，服务端按 UA 返回小火箭格式）
         window.location.href = "shadowrocket://add/sub://" + window.btoa(state.subUrl);
-        log("正在唤起小火箭（Shadowrocket）导入订阅", "info");
+        log("Abriendo Shadowrocket para importar la suscripción", "info");
     }
 
     async function resetSub() {
         if (state.running) {
-            toast("初始化流程运行中，请稍候再重置订阅", "info");
+            toast("La inicialización está en curso; espera a que termine para restablecer la suscripción", "info");
             return;
         }
         if (!allReady() || !state.subUrl) {
-            toast("订阅链接尚未就绪，请先完成初始化", "info");
+            toast("El enlace de suscripción aún no está listo; completa primero la inicialización", "info");
             return;
         }
 
@@ -1804,52 +1804,52 @@
             kicker: "Critical Operation",
             icon: "i-alert-triangle",
             iconClass: "is-danger",
-            title: "重置订阅链接？",
-            desc: "当前订阅链接会立即失效，已导入的客户端将无法继续拉取配置。",
-            impactTitle: "影响范围",
+            title: "¿Restablecer el enlace de suscripción?",
+            desc: "El enlace de suscripción actual dejará de funcionar de inmediato y los clientes que ya lo importaron no podrán seguir descargando la configuración.",
+            impactTitle: "Qué va a pasar",
             impact: [
-                { text: "旧链接立即失效，无法再拉取配置", icon: "i-alert-triangle", tone: "is-danger" },
-                { text: "已导入的客户端需要重新添加新链接", icon: "i-refresh", tone: "is-danger" },
-                { text: "新链接会立即生成，可重新复制或扫码", icon: "i-check-circle", tone: "is-accent" }
+                { text: "El enlace anterior deja de funcionar de inmediato y ya no podrá descargar la configuración", icon: "i-alert-triangle", tone: "is-danger" },
+                { text: "Los clientes que ya lo importaron tendrán que agregar el enlace nuevo", icon: "i-refresh", tone: "is-danger" },
+                { text: "El enlace nuevo se genera al instante y podrás copiarlo o escanearlo de nuevo", icon: "i-check-circle", tone: "is-accent" }
             ],
-            confirmText: "确认重置",
+            confirmText: "Sí, restablecer",
             confirmClass: "btn-danger-solid",
-            cancelText: "取消"
+            cancelText: "Cancelar"
         });
         if (!ok) return;
 
         el.btnResetSub.disabled = true;
         var span = el.btnResetSub.querySelector("span");
-        if (span) span.textContent = "正在重置…";
-        log("正在重置订阅链接…", "info");
+        if (span) span.textContent = "Restableciendo…";
+        log("Restableciendo el enlace de suscripción…", "info");
 
         try {
             var r = await api("/api/subtoken/reset", { method: "POST" });
             if (!r.ok) {
-                log("重置订阅链接失败：" + errOf(r), "err");
-                toast("重置订阅链接失败：" + errOf(r), "err");
+                log("No se pudo restablecer el enlace de suscripción: " + errOf(r), "err");
+                toast("No se pudo restablecer el enlace de suscripción: " + errOf(r), "err");
                 return;
             }
             state.subUrl = (r.body && r.body.subUrl) || "";
             renderData();
             renderQr(true);
-            log("订阅链接已重置，旧链接已失效，新链接已生成", "ok");
-            toast("订阅链接已重置，旧链接已失效", "ok");
+            log("Enlace de suscripción restablecido: el anterior ya no funciona y el nuevo ya está generado", "ok");
+            toast("Enlace de suscripción restablecido; el anterior ya no funciona", "ok");
             await loadStatus(true);
             renderData();
             renderQr(true);
         } catch (e) {
-            log("重置订阅链接失败：" + (e && e.message ? e.message : e), "err");
-            toast("重置订阅链接失败，请稍后重试", "err");
+            log("No se pudo restablecer el enlace de suscripción: " + (e && e.message ? e.message : e), "err");
+            toast("No se pudo restablecer el enlace de suscripción; inténtalo de nuevo en un momento", "err");
         } finally {
-            if (span) span.textContent = "重置链接";
+            if (span) span.textContent = "Restablecer enlace";
             el.btnResetSub.disabled = state.running || !state.subUrl;
         }
     }
 
     async function logout() {
         if (state.running) {
-            toast("初始化流程运行中，请等待完成后再退出", "info");
+            toast("La inicialización está en curso; espera a que termine antes de salir", "info");
             return;
         }
 
@@ -1857,12 +1857,12 @@
             kicker: "Session",
             icon: "i-logout",
             iconClass: "is-neutral",
-            title: "退出当前登录？",
-            desc: "退出后需要重新输入管理员密码才能进入控制台。",
+            title: "¿Cerrar la sesión actual?",
+            desc: "Al salir tendrás que escribir otra vez la contraseña de administrador para entrar a la consola.",
             impact: [],
-            confirmText: "退出登录",
+            confirmText: "Cerrar sesión",
             confirmClass: "btn-dark",
-            cancelText: "取消"
+            cancelText: "Cancelar"
         });
         if (!ok) return;
 
@@ -1885,21 +1885,21 @@
      */
     async function copyKey(stage, which, btn) {
         var item = state.keys ? state.keys[stage] : null;
-        var label = (stage === "wg" ? "WireGuard" : "MASQUE") + (which === "pub" ? " 公钥" : " 私钥");
+        var label = (stage === "wg" ? "WireGuard" : "MASQUE") + (which === "pub" ? " clave pública" : " clave privada");
         var value = item ? (which === "pub" ? item.publicKey : item.privateKey) : "";
         if (!value) {
-            log("尚未读取到 " + label + "，请先刷新状态", "err");
-            toast("尚未读取到 " + label, "err");
+            log("Todavía no se leyó " + label + "; actualiza primero el estado", "err");
+            toast("Todavía no se leyó " + label, "err");
             return;
         }
         var ok = await copyText(value);
         if (ok) {
-            log(label + "已复制到剪贴板", "ok");
-            toast(label + "已复制", "ok");
+            log(label + " copiada al portapapeles", "ok");
+            toast(label + ": copiada", "ok");
             flashCopied(btn);
         } else {
-            log(label + "复制失败，请手动选中文本复制", "err");
-            toast("复制失败，请手动选中文本复制", "err");
+            log(label + ": no se pudo copiar; selecciona el texto y cópialo manualmente", "err");
+            toast("No se pudo copiar; selecciona el texto y cópialo manualmente", "err");
         }
     }
 
@@ -1908,7 +1908,7 @@
     async function refreshStatus() {
         if (el.btnRefresh.disabled) return;
         if (state.running) {
-            toast("初始化流程运行中，完成后会自动同步状态", "info");
+            toast("La inicialización está en curso; al terminar, el estado se sincronizará solo", "info");
             return;
         }
 
@@ -1921,14 +1921,14 @@
             renderQr(true);
             var count = credCount();
             if (allReady()) {
-                log("实例状态已刷新：凭证 " + count + " / 2 就绪，订阅链接有效", "ok");
+                log("Estado de la instancia actualizado: credenciales " + count + " de 2 listas, enlace de suscripción válido", "ok");
             } else {
-                log("实例状态已刷新：凭证 " + count + " / 2，尚未初始化完成", "info");
+                log("Estado de la instancia actualizado: credenciales " + count + " de 2, inicialización aún incompleta", "info");
             }
-            toast("状态已刷新", "ok");
+            toast("Estado actualizado", "ok");
         } catch (e) {
-            log("刷新失败：" + (e && e.message ? e.message : e), "err");
-            toast("刷新失败，请稍后重试", "err");
+            log("No se pudo actualizar: " + (e && e.message ? e.message : e), "err");
+            toast("No se pudo actualizar; inténtalo de nuevo en un momento", "err");
         } finally {
             if (icon) icon.classList.remove("spin");
             el.btnRefresh.disabled = false;
@@ -1944,11 +1944,11 @@
                 var out = fn();
                 if (out && typeof out.then === "function") {
                     out.catch(function (e) {
-                        log("操作异常：" + (e && e.message ? e.message : e), "err");
+                        log("Error en la operación: " + (e && e.message ? e.message : e), "err");
                     });
                 }
             } catch (e) {
-                log("操作异常：" + (e && e.message ? e.message : e), "err");
+                log("Error en la operación: " + (e && e.message ? e.message : e), "err");
             }
         };
     }
@@ -2079,7 +2079,7 @@
     function updateFootVersionHint() {
         var outdated = versionModal.status === "outdated";
         if (el.footVersionDot) el.footVersionDot.hidden = !outdated;
-        if (el.footVersion) el.footVersion.title = outdated ? "发现新版本，点击查看" : "版本信息与更新";
+        if (el.footVersion) el.footVersion.title = outdated ? "Hay una versión nueva; pulsa para verla" : "Información de versión y actualizaciones";
     }
 
     /** 渲染版本对比卡：5 种状态（state-loading / outdated / latest / preview / error），纯 DOM 构建。 */
@@ -2094,13 +2094,13 @@
             box.setAttribute("aria-busy", "true");
             var skelGrid = vmNode("div", "vm-compare-grid");
             var leftSkel = vmNode("div", "vm-ver-line");
-            leftSkel.appendChild(vmNode("span", "vm-ver-k", "当前版本"));
+            leftSkel.appendChild(vmNode("span", "vm-ver-k", "Versión actual"));
             leftSkel.appendChild(vmNode("span", "vm-skel"));
             var skelArrow = vmNode("div", "vm-ver-arrow");
             skelArrow.setAttribute("aria-hidden", "true");
             skelArrow.appendChild(chainIcon("i-arrow-right"));
             var rightSkel = vmNode("div", "vm-ver-line");
-            rightSkel.appendChild(vmNode("span", "vm-ver-k", "最新版本"));
+            rightSkel.appendChild(vmNode("span", "vm-ver-k", "Última versión"));
             rightSkel.appendChild(vmNode("span", "vm-skel"));
             skelGrid.appendChild(leftSkel);
             skelGrid.appendChild(skelArrow);
@@ -2112,24 +2112,24 @@
         box.removeAttribute("aria-busy");
         var metaMap = {
             outdated: {
-                chipCls: "chip is-warn", chipText: "需要更新", chipDot: true,
+                chipCls: "chip is-warn", chipText: "Hay actualización", chipDot: true,
                 hintCls: "is-warn", hintIcon: "i-alert-circle",
-                hint: "有新版本可用，复制源码或下载压缩包重新部署即可"
+                hint: "Hay una versión nueva disponible: copia el código fuente o descarga el paquete comprimido y vuelve a desplegar"
             },
             latest: {
-                chipCls: "chip is-ok", chipText: "已是最新", chipDot: true,
+                chipCls: "chip is-ok", chipText: "Al día", chipDot: true,
                 hintCls: "is-ok", hintIcon: "i-check-circle",
-                hint: "已是最新版本，无需操作"
+                hint: "Ya tienes la última versión; no hay que hacer nada"
             },
             preview: {
-                chipCls: "chip is-info", chipText: "领先上游", chipDot: true,
+                chipCls: "chip is-info", chipText: "Por delante del origen", chipDot: true,
                 hintCls: "is-info", hintIcon: "i-info",
-                hint: "当前为预览或本地构建，版本号高于线上"
+                hint: "Es una compilación preliminar o local, con un número de versión mayor que la publicada"
             },
             error: {
-                chipCls: "chip is-muted", chipText: "检查失败", chipDot: false,
+                chipCls: "chip is-muted", chipText: "Falló la comprobación", chipDot: false,
                 hintCls: "is-muted", hintIcon: "i-alert-circle",
-                hint: "暂时无法获取最新版本"
+                hint: "Por ahora no se pudo obtener la última versión"
             }
         };
         var m = metaMap[status] || metaMap.error;
@@ -2137,7 +2137,7 @@
         var grid = vmNode("div", "vm-compare-grid");
         var curLine = vmNode("div", "vm-ver-line");
         var curKline = vmNode("div", "vm-ver-kline");
-        curKline.appendChild(vmNode("span", "vm-ver-k", "当前版本"));
+        curKline.appendChild(vmNode("span", "vm-ver-k", "Versión actual"));
         curKline.appendChild(buildVersionChip(m.chipCls, m.chipText, m.chipDot));
         curLine.appendChild(curKline);
         curLine.appendChild(vmNode("span", "vm-ver-v", "v" + (versionModal.currentVersion || "1.0.0")));
@@ -2148,9 +2148,9 @@
 
         var latestLine = vmNode("div", "vm-ver-line");
         var latestKline = vmNode("div", "vm-ver-kline");
-        latestKline.appendChild(vmNode("span", "vm-ver-k", "最新版本"));
+        latestKline.appendChild(vmNode("span", "vm-ver-k", "Última versión"));
         latestLine.appendChild(latestKline);
-        latestLine.appendChild(vmNode("span", "vm-ver-v", status === "error" ? "获取失败" : "v" + versionModal.latestVersion));
+        latestLine.appendChild(vmNode("span", "vm-ver-v", status === "error" ? "No se pudo obtener" : "v" + versionModal.latestVersion));
 
         grid.appendChild(curLine);
         grid.appendChild(arrow);
@@ -2161,7 +2161,7 @@
         hint.appendChild(chainIcon(m.hintIcon));
         var hintText = vmNode("span", "", m.hint);
         if (status === "error") {
-            var retryBtn = vmNode("button", "vm-inline-btn", "重试");
+            var retryBtn = vmNode("button", "vm-inline-btn", "Reintentar");
             retryBtn.type = "button";
             retryBtn.addEventListener("click", function () {
                 checkUpstreamVersion(true);
@@ -2194,7 +2194,7 @@
         var currentPromise = ensureCurrentVersion();
         try {
             var url = force ? WORKER_SRC_URL + "?_t=" + now : WORKER_SRC_URL;
-            var sourceText = await fetchWithAutoMirror(url, "最新版本标识");
+            var sourceText = await fetchWithAutoMirror(url, "identificador de la última versión");
             var latest = parseUpstreamVersion(sourceText);
             var cur = await currentPromise;
             // 并发重试时只有最新一次请求允许落状态；关闭弹窗本身不递增 reqSeq，仅写缓存与状态不抢焦点
@@ -2308,7 +2308,7 @@
     function updateChangelogLegend(hasLatest, hasCurrent) {
         if (vmEls.jumpLatestBtn) vmEls.jumpLatestBtn.disabled = !hasLatest;
         if (vmEls.jumpCurrentBtn) vmEls.jumpCurrentBtn.disabled = !hasCurrent;
-        if (vmEls.legendNote) vmEls.legendNote.textContent = hasCurrent ? "点击定位" : "当前为未发布构建";
+        if (vmEls.legendNote) vmEls.legendNote.textContent = hasCurrent ? "Pulsa para ubicarla" : "Es una compilación sin publicar";
     }
 
     function renderChangelogStatus(message, withRetry) {
@@ -2320,7 +2320,7 @@
         status.appendChild(chainIcon("i-info"));
         status.appendChild(vmNode("span", "", message));
         if (withRetry) {
-            var retryBtn = vmNode("button", "vm-inline-btn", "重试");
+            var retryBtn = vmNode("button", "vm-inline-btn", "Reintentar");
             retryBtn.type = "button";
             retryBtn.addEventListener("click", function () {
                 ensureChangelogLoaded(true);
@@ -2359,8 +2359,8 @@
 
             var chips = vmNode("span", "vm-cl-chips");
             // 最新 == 当前时：CSS 只给橙色圆点（.is-latest 优先于 .is-current），但右上角同时保留两个 chip
-            if (isLatest) chips.appendChild(vmNode("span", "chip is-info", "最新"));
-            if (isCurrent) chips.appendChild(vmNode("span", "chip is-ok", "当前"));
+            if (isLatest) chips.appendChild(vmNode("span", "chip is-info", "Última"));
+            if (isCurrent) chips.appendChild(vmNode("span", "chip is-ok", "Actual"));
             row.appendChild(chips);
             item.appendChild(row);
 
@@ -2394,11 +2394,11 @@
         }
 
         versionModal.clLoading = true;
-        renderChangelogStatus("正在加载更新日志…", false);
+        renderChangelogStatus("Cargando el registro de cambios…", false);
         try {
-            var text = await fetchWithAutoMirror(CHANGELOG_URL, "更新日志");
+            var text = await fetchWithAutoMirror(CHANGELOG_URL, "registro de cambios");
             var entries = HTML_ERROR_PAGE_RE.test(text || "") ? [] : parseChangelog(text);
-            if (!entries.length) throw new Error("更新日志内容为空");
+            if (!entries.length) throw new Error("El registro de cambios está vacío");
             versionModal.clEntries = entries;
             versionModal.clLoaded = true;
             // 拉取期间弹窗可能被关闭：只更新缓存数据，不强行弹窗；若仍处于日志视图则渲染
@@ -2408,7 +2408,7 @@
         } catch (e) {
             versionModal.clLoaded = false;
             if (versionModal.open && versionModal.view === "changelog") {
-                renderChangelogStatus("更新日志加载失败", true);
+                renderChangelogStatus("No se pudo cargar el registro de cambios", true);
             }
         } finally {
             versionModal.clLoading = false;
@@ -2540,7 +2540,7 @@
         vmEls.copyBtn.classList.remove("is-copied");
         if (vmEls.copyUse) vmEls.copyUse.setAttribute("href", "#i-code");
         var title = vmEls.copyBtn.querySelector(".vm-deploy-tx b");
-        if (title) title.textContent = "复制 Worker 源码";
+        if (title) title.textContent = "Copiar el código fuente del Worker";
     }
 
     function isInvalidWorkerSource(text) {
@@ -2560,11 +2560,11 @@
             // 优先复用版本检查时缓存的上游 _worker.js 原文；没有则现场多镜像抢占拉取
             var text = versionModal.workerSource;
             if (isInvalidWorkerSource(text)) {
-                text = await fetchWithAutoMirror(WORKER_SRC_URL + "?_t=" + Date.now(), "最新 Worker 源码");
+                text = await fetchWithAutoMirror(WORKER_SRC_URL + "?_t=" + Date.now(), "código fuente más reciente del Worker");
             }
             if (isInvalidWorkerSource(text)) {
                 resetCopyWorkerButton();
-                toast("获取最新源码失败，请稍后重试", "err");
+                toast("No se pudo obtener el código fuente más reciente; inténtalo de nuevo en un momento", "err");
                 return;
             }
             versionModal.workerSource = text;
@@ -2572,7 +2572,7 @@
             var ok = await copyText(text);
             if (!ok) {
                 resetCopyWorkerButton();
-                toast("复制失败，请重试", "err");
+                toast("No se pudo copiar; inténtalo de nuevo", "err");
                 return;
             }
 
@@ -2580,12 +2580,12 @@
             btn.classList.add("is-copied");
             if (vmEls.copyUse) vmEls.copyUse.setAttribute("href", "#i-check");
             var title = btn.querySelector(".vm-deploy-tx b");
-            if (title) title.textContent = "已复制最新源码";
-            toast("已复制最新 Worker 源码", "ok");
+            if (title) title.textContent = "Código fuente más reciente copiado";
+            toast("Código fuente más reciente del Worker copiado", "ok");
             versionModal.copyResetTimer = window.setTimeout(resetCopyWorkerButton, 1800);
         } catch (e) {
             resetCopyWorkerButton();
-            toast("获取最新源码失败，请稍后重试", "err");
+            toast("No se pudo obtener el código fuente más reciente; inténtalo de nuevo en un momento", "err");
         } finally {
             btn.disabled = false;
             btn.removeAttribute("aria-busy");
@@ -2611,8 +2611,8 @@
 
         btn.disabled = true;
         btn.setAttribute("aria-busy", "true");
-        if (title) title.textContent = "正在准备 Pages.zip…";
-        toast("正在准备 Pages.zip…", "info");
+        if (title) title.textContent = "Preparando Pages.zip…";
+        toast("Preparando Pages.zip…", "info");
 
         try {
             var requests = RAW_MIRROR_DOMAINS.map(function (_rawMirror, index) {
@@ -2623,11 +2623,11 @@
                     );
                     if (!response || !response.ok) throw new Error("HTTP " + (response ? response.status : 0));
                     var blob = await response.blob();
-                    if (!blob || !blob.size) throw new Error("响应内容为空");
+                    if (!blob || !blob.size) throw new Error("La respuesta está vacía");
                     // 校验 zip 魔数 PK（0x50 0x4b），拦截返回 200 的 HTML 错误页
                     var head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
                     if (head.length < 2 || head[0] !== 0x50 || head[1] !== 0x4b) {
-                        throw new Error("响应内容不是 zip 压缩包");
+                        throw new Error("La respuesta no es un archivo zip");
                     }
                     return { blob: blob, index: index };
                 })();
@@ -2648,9 +2648,9 @@
                     opened = null;
                 }
                 if (opened === null) {
-                    toast("浏览器拦截了新窗口，请允许弹窗后重试", "err");
+                    toast("El navegador bloqueó la ventana nueva; permite las ventanas emergentes e inténtalo de nuevo", "err");
                 } else {
-                    toast("镜像下载失败，已打开 GitHub 原始下载链接", "info");
+                    toast("Falló la descarga desde el espejo; se abrió el enlace de descarga original de GitHub", "info");
                 }
                 return;
             }
@@ -2676,9 +2676,9 @@
                 if (link.parentNode) link.parentNode.removeChild(link);
                 URL.revokeObjectURL(blobUrl);
             }, 1000);
-            toast("已开始下载 " + fileName, "ok");
+            toast("Descarga iniciada: " + fileName, "ok");
         } catch (e) {
-            toast("Pages.zip 下载准备失败，请稍后重试", "err");
+            toast("No se pudo preparar la descarga de Pages.zip; inténtalo de nuevo en un momento", "err");
         } finally {
             if (!hasWinner) {
                 for (var a = 0; a < controllers.length; a++) {
@@ -2687,7 +2687,7 @@
             }
             btn.disabled = false;
             btn.removeAttribute("aria-busy");
-            if (title) title.textContent = "下载 Pages.zip 压缩包";
+            if (title) title.textContent = "Descargar el paquete Pages.zip";
         }
     }
 
@@ -2814,7 +2814,7 @@
     var RAW_MIRROR_DOMAINS = []; // Endurecido: solo raw.githubusercontent.com, sin espejos de terceros.
 
     /* 与后端一致：mihomo 保留名 / WARP 节点名形态 / VPN Gate 节点名形态 */
-    var CHAIN_RESERVED_NAMES = ["🚀 节点选择", "⚡ 自动选择", "🏠 落地选择", "DIRECT", "REJECT", "GLOBAL", "PASS"];
+    var CHAIN_RESERVED_NAMES = ["🚀 Selección de nodo", "⚡ Selección automática", "🏠 Selección de salida", "DIRECT", "REJECT", "GLOBAL", "PASS"];
     var CHAIN_WARP_LABELS = ["AmneziaWG", "MASQUE_H2", "MASQUE_H3"];
     var CHAIN_WARP_NAME_RE = /^(?:AmneziaWG|MASQUE_H2|MASQUE_H3)(?:-\d+)+$/;
     var CHAIN_VPNGATE_NAME_RE = /-(?:住宅|机房)-\d+$/;
@@ -2900,7 +2900,7 @@
     }
 
     function chainErrText(err) {
-        if (!err) return "未知错误";
+        if (!err) return "Error desconocido";
         return err && err.message ? err.message : String(err);
     }
 
@@ -2932,7 +2932,7 @@
         if (chainEl.panel) chainEl.panel.hidden = false;
         // 列表到位前先按空态展示：摘要行整行隐藏，避免与 #chain-empty 出现两句同义文案
         if (chainEl.meta) chainEl.meta.hidden = true;
-        log("已启用链式管理（后端版本 " + (state.chain.version || "未知") + "）", "info");
+        log("Gestión de nodos encadenados activada (versión del servidor " + (state.chain.version || "desconocida") + ")", "info");
         loadChainList();
     }
 
@@ -2989,7 +2989,7 @@
             };
         }
         if (st.state === "fail") {
-            return { state: "fail", ms: 0, error: st.error ? String(st.error) : "验证失败" };
+            return { state: "fail", ms: 0, error: st.error ? String(st.error) : "La verificación falló" };
         }
         return null;
     }
@@ -3015,7 +3015,7 @@
         } else {
             map[id] = {
                 ts: Date.now(),
-                status: { state: "fail", ms: 0, error: status.error ? String(status.error) : "验证失败" }
+                status: { state: "fail", ms: 0, error: status.error ? String(status.error) : "La verificación falló" }
             };
         }
         chainCacheSaveAll(map);
@@ -3047,14 +3047,14 @@
     function chainStatusInfo(node) {
         var st = node && node.id ? state.chain.statuses[node.id] : null;
         if (!st || st.state === "idle") {
-            return { state: "idle", text: "未测试", cls: "is-muted", full: "尚未测试" };
+            return { state: "idle", text: "Sin probar", cls: "is-muted", full: "Todavía sin probar" };
         }
         if (st.state === "testing") {
             var attempt = Number(st.attempt) || 0;
             var retryFull = attempt > 1
-                ? "正在验证代理可用性（第 " + attempt + "/" + CHAIN_TEST_MAX_ATTEMPTS + " 次尝试）"
-                : "正在验证代理可用性";
-            return { state: "testing", text: "测试中…", cls: "is-warn", full: retryFull, spin: true };
+                ? "Comprobando si el proxy funciona (intento " + attempt + "/" + CHAIN_TEST_MAX_ATTEMPTS + ")"
+                : "Comprobando si el proxy funciona";
+            return { state: "testing", text: "Probando…", cls: "is-warn", full: retryFull, spin: true };
         }
         if (st.state === "ok") {
             var ms = Number(st.ms) || 0;
@@ -3063,27 +3063,27 @@
             if (st.city) geoParts.push(String(st.city));
             var geoText = geoParts.join(" · ");
             var ipPart = st.ip
-                ? " · 落地 IP " + String(st.ip) + (geoText ? "（" + geoText + "）" : "")
+                ? " · IP de salida " + String(st.ip) + (geoText ? " (" + geoText + ")" : "")
                 : "";
             return {
                 state: "ok",
-                text: "可用 · " + ms + " ms",
+                text: "Disponible · " + ms + " ms",
                 cls: "is-ok",
-                full: "可用 · " + ms + " 毫秒" + ipPart
-                    + "（Cloudflare 边缘节点到代理的探测耗时，仅表示可用，不代表实际速度）"
+                full: "Disponible · " + ms + " milisegundos" + ipPart
+                    + " (tiempo de la comprobación desde el nodo perimetral de Cloudflare hasta el proxy; solo indica que funciona, no la velocidad real)"
             };
         }
-        var reason = st.error ? String(st.error) : "验证失败";
+        var reason = st.error ? String(st.error) : "La verificación falló";
         /* 卡片 chip 只写「不可用」，完整原因交给 title / aria-label，避免撑宽标签行 */
-        return { state: "fail", text: "不可用", cls: "is-danger", full: "不可用：" + reason };
+        return { state: "fail", text: "No disponible", cls: "is-danger", full: "No disponible: " + reason };
     }
 
     /** 卡片读屏文案：位次 + 名称 + 状态全文 + 键盘排序提示。 */
     function chainCardAria(node, index) {
         var info = chainStatusInfo(node);
         var pos = (typeof index === "number" && index >= 0 ? index : 0) + 1;
-        return "第 " + pos + " 位 " + (node && node.name ? node.name : "") + "，" + info.full
-            + "。按空格或回车提起并调整顺序";
+        return "Posición " + pos + ": " + (node && node.name ? node.name : "") + ", " + info.full
+            + ". Pulsa Espacio o Enter para tomarlo y cambiar el orden";
     }
 
     /**
@@ -3098,11 +3098,11 @@
         btn.className = "ip-pill";
         btn.setAttribute("data-act", "copy-ip");
         btn.setAttribute("data-ip", text);
-        btn.setAttribute("title", "点击复制落地 IP");
-        btn.setAttribute("aria-label", "复制落地 IP " + text);
+        btn.setAttribute("title", "Pulsa para copiar la IP de salida");
+        btn.setAttribute("aria-label", "Copiar la IP de salida " + text);
         var key = document.createElement("span");
         key.className = "ip-pill-k";
-        key.textContent = "落地 IP";
+        key.textContent = "IP de salida";
         btn.appendChild(key);
         var val = document.createElement("code");
         val.className = "ip-pill-v";
@@ -3124,7 +3124,7 @@
         var titleParts = [];
         if (st.country) titleParts.push(String(st.country));
         if (st.city) titleParts.push(String(st.city));
-        var title = titleParts.join(" · ") + (st.countryCode ? "（" + String(st.countryCode) + "）" : "");
+        var title = titleParts.join(" · ") + (st.countryCode ? " (" + String(st.countryCode) + ")" : "");
         wrap.setAttribute("title", title);
         if (st.countryCode) {
             var cc = document.createElement("span");
@@ -3161,7 +3161,7 @@
             spin.setAttribute("aria-hidden", "true");
             testing.appendChild(spin);
             var testingText = document.createElement("span");
-            testingText.textContent = "正在获取落地 IP…";
+            testingText.textContent = "Obteniendo la IP de salida…";
             testing.appendChild(testingText);
             wrap.appendChild(testing);
             return;
@@ -3169,14 +3169,14 @@
         if (phase === "fail" || phase === "ok") {
             var fail = document.createElement("span");
             fail.className = "ip-empty is-fail";
-            fail.setAttribute("title", st && st.error ? String(st.error) : "验证失败");
-            fail.textContent = "未获取到落地 IP";
+            fail.setAttribute("title", st && st.error ? String(st.error) : "La verificación falló");
+            fail.textContent = "No se obtuvo la IP de salida";
             wrap.appendChild(fail);
             return;
         }
         var idle = document.createElement("span");
         idle.className = "ip-empty";
-        idle.textContent = pendingText || "未测试 · 暂无落地 IP";
+        idle.textContent = pendingText || "Sin probar · todavía sin IP de salida";
         wrap.appendChild(idle);
     }
 
@@ -3218,15 +3218,15 @@
             key = null;
             use = null;
         }
-        if (key) key.textContent = "已复制";
+        if (key) key.textContent = "Copiado";
         if (use) use.setAttribute("href", "#i-check");
         if (btn._chainCopyTimer) window.clearTimeout(btn._chainCopyTimer);
         btn._chainCopyTimer = window.setTimeout(function () {
             if (btn.classList) btn.classList.remove("is-copied");
-            if (key) key.textContent = "落地 IP";
+            if (key) key.textContent = "IP de salida";
             if (use) use.setAttribute("href", "#i-copy");
         }, 1800);
-        toast("已复制落地 IP " + ip, "ok");
+        toast("IP de salida copiada: " + ip, "ok");
     }
 
     /** 单张卡片的局部刷新：状态 chip / 落地 IP 行 / 按钮可用性 / 读屏文案。 */
@@ -3267,7 +3267,7 @@
             // 空态由 #chain-empty 承载（图标 + 标题 + 描述），摘要整行隐藏以避免两句同义文案叠加
             if (chainEl.meta) chainEl.meta.hidden = true;
             chainEl.summary.hidden = true;
-            chainEl.summary.textContent = "尚未添加链式落地节点";
+            chainEl.summary.textContent = "Todavía no agregaste nodos de salida encadenados";
             return;
         }
         if (chainEl.meta) chainEl.meta.hidden = false;
@@ -3281,10 +3281,10 @@
                 if (st.state === "ok") ok += 1;
             }
         }
-        var text = total > 0 ? "已添加 " + total + " 个链式落地节点" : "暂无在位链式节点";
+        var text = total > 0 ? "Agregados: " + total + " nodos de salida encadenados" : "No hay nodos encadenados activos";
         if (extra) text += " · " + extra;
-        else if (tested > 0) text += " · 可用 " + ok + "/" + tested;
-        if (removedCount > 0) text += " · 已删除 " + removedCount + " 个待撤回";
+        else if (tested > 0) text += " · disponibles " + ok + "/" + tested;
+        if (removedCount > 0) text += " · eliminados " + removedCount + " por deshacer";
         chainEl.summary.textContent = text;
     }
 
@@ -3304,7 +3304,7 @@
         var wrap = document.createElement("span");
         wrap.className = "chain-drag";
         wrap.setAttribute("aria-hidden", "true");
-        wrap.setAttribute("title", "按住拖动调整顺序");
+        wrap.setAttribute("title", "Mantén presionado y arrastra para cambiar el orden");
         var svg = document.createElementNS(SVG_NS, "svg");
         svg.setAttribute("viewBox", "0 0 24 24");
         svg.setAttribute("aria-hidden", "true");
@@ -3516,12 +3516,12 @@
         if (!slotEl || !d) return;
         slotEl.textContent = "";
         var isHome = d.slot === d.fromIndex;
-        var posLabel = "第 " + (d.slot + 1) + " 位";
+        var posLabel = "Posición " + (d.slot + 1) + "";
         if (d.mode === "keyboard") {
             slotEl.className = "drop-slot" + (isHome ? " is-home" : "");
             var kLabel = document.createElement("span");
             kLabel.className = "slot-label";
-            kLabel.textContent = isHome ? "原位" : "移到";
+            kLabel.textContent = isHome ? "Posición original" : "Mover a";
             slotEl.appendChild(kLabel);
             if (!isHome) {
                 var kPos = document.createElement("b");
@@ -3543,7 +3543,7 @@
             slotEl.className = "drop-slot is-home";
             var homeLabel = document.createElement("span");
             homeLabel.className = "slot-label";
-            homeLabel.textContent = "原位 · 松开放回此处";
+            homeLabel.textContent = "Posición original · suelta para volver aquí";
             slotEl.appendChild(homeLabel);
             return;
         }
@@ -3551,7 +3551,7 @@
         slotEl.appendChild(chainIcon("i-drop"));
         var label = document.createElement("span");
         label.className = "slot-label";
-        label.textContent = "放到这里";
+        label.textContent = "Colocar aquí";
         slotEl.appendChild(label);
         var pos = document.createElement("b");
         pos.textContent = posLabel;
@@ -3597,7 +3597,7 @@
         chainPositionSlot();
         chainPlayFlip(first);
         chainUpdateHud();
-        chainAnnounce("第 " + (next + 1) + " 位" + (next === d.fromIndex ? "，原位" : ""));
+        chainAnnounce("Posición " + (next + 1) + "" + (next === d.fromIndex ? ", posición original" : ""));
     }
 
     function chainUpdateSlotFromPointer(x, y) {
@@ -3758,9 +3758,9 @@
         }
         var moved = findChainNodeById(d.id);
         var isHome = d.slot === d.fromIndex;
-        if (chainEl.hudName) chainEl.hudName.textContent = "「" + (moved && moved.name ? moved.name : "") + "」";
+        if (chainEl.hudName) chainEl.hudName.textContent = "«" + (moved && moved.name ? moved.name : "") + "»";
         if (chainEl.hudPos) {
-            chainEl.hudPos.textContent = "第 " + (d.slot + 1) + " 位" + (isHome ? " · 原位" : "");
+            chainEl.hudPos.textContent = "Posición " + (d.slot + 1) + "" + (isHome ? " · posición original" : "");
             if (chainEl.hudPos.classList) chainEl.hudPos.classList.toggle("is-home", isHome);
         }
         if (chainEl.hudHint) {
@@ -3768,17 +3768,17 @@
             if (d.mode === "keyboard") {
                 chainEl.hudHint.appendChild(chainKeycapIcon("i-arrow-up"));
                 chainEl.hudHint.appendChild(chainKeycapIcon("i-arrow-down"));
-                chainEl.hudHint.appendChild(chainTextNode("移动"));
+                chainEl.hudHint.appendChild(chainTextNode("Mover"));
                 chainEl.hudHint.appendChild(chainKeycap("Enter"));
-                chainEl.hudHint.appendChild(chainTextNode("确认"));
+                chainEl.hudHint.appendChild(chainTextNode("Confirmar"));
                 chainEl.hudHint.appendChild(chainKeycap("Esc"));
-                chainEl.hudHint.appendChild(chainTextNode("取消"));
+                chainEl.hudHint.appendChild(chainTextNode("Cancelar"));
             } else if (d.mode === "touch" || d.mode === "long") {
-                chainEl.hudHint.appendChild(chainTextNode("松手放置"));
+                chainEl.hudHint.appendChild(chainTextNode("Suelta para colocar"));
             } else {
-                chainEl.hudHint.appendChild(chainTextNode("松手放置 ·"));
+                chainEl.hudHint.appendChild(chainTextNode("Suelta para colocar ·"));
                 chainEl.hudHint.appendChild(chainKeycap("Esc"));
-                chainEl.hudHint.appendChild(chainTextNode("取消"));
+                chainEl.hudHint.appendChild(chainTextNode("Cancelar"));
             }
         }
         if (hud.classList) hud.classList.add("is-on");
@@ -3938,8 +3938,8 @@
         });
         chainStartAutoScroll();
         var movedNode = findChainNodeById(p.id);
-        chainAnnounce("已提起「" + (movedNode && movedNode.name ? movedNode.name : "") + "」，第 "
-            + (fromIndex + 1) + " 位。松手放置，Esc 取消");
+        chainAnnounce("Se tomó «" + (movedNode && movedNode.name ? movedNode.name : "") + "», posición "
+            + (fromIndex + 1) + ". Suelta para colocar; Esc para cancelar");
     }
 
     /** 键盘提起（卡片聚焦后 Space / Enter）：不造浮卡，只出落位槽 + HUD。 */
@@ -3971,7 +3971,7 @@
         chainCreateSlot();
         chainPlayFlip(first);
         chainUpdateHud();
-        chainAnnounce("已提起「" + node.name + "」，第 " + (index + 1) + " 位。方向键移动，回车确认，Esc 取消");
+        chainAnnounce("Se tomó «" + node.name + "», posición " + (index + 1) + ". Mueve con las flechas, confirma con Enter y cancela con Esc");
     }
 
     function chainKeyboardMove(delta) {
@@ -3981,7 +3981,7 @@
         var next = Math.max(0, Math.min(maxSlot, d.slot + delta));
         if (next === d.slot) return;
         chainApplySlot(next);
-        chainAnnounce("第 " + (next + 1) + " 位" + (next === d.fromIndex ? "，原位" : ""));
+        chainAnnounce("Posición " + (next + 1) + "" + (next === d.fromIndex ? ", posición original" : ""));
     }
 
     /**
@@ -4187,27 +4187,27 @@
         state.chain.reordering = false;
         if (!errText && r && r.ok && r.body && r.body.ok === true) {
             renderChainList();
-            log("已保存链式节点顺序", "ok");
+            log("Orden de los nodos encadenados guardado", "ok");
             var moved = movedId ? findChainNodeById(movedId) : null;
             var pos = movedId ? chainIndexOfNodeId(movedId) : -1;
             if (moved && pos >= 0) {
                 var movedEl = chainCardElById(movedId);
                 if (movedEl && movedEl.classList && !chainReduceMotion()) movedEl.classList.add("is-just-moved");
-                toast("已将「" + moved.name + "」移到第 " + (pos + 1) + " 位 · 节点顺序已保存", "ok", {
-                    actionText: "撤销",
+                toast("Se movió «" + moved.name + "» a la posición " + (pos + 1) + " · orden de nodos guardado", "ok", {
+                    actionText: "Deshacer",
                     onAction: function () { chainUndoOrder(nextNodes, prevNodes); },
                     duration: 4200
                 });
             } else {
-                toast("节点顺序已保存", "ok");
+                toast("Orden de nodos guardado", "ok");
             }
             return true;
         }
         if (!errText) errText = r && r.body && r.body.error ? r.body.error : errOf(r || { status: "?" });
         state.chain.nodes = prevNodes;
         renderChainList();
-        log("保存链式节点顺序失败：" + errText, "err");
-        toast("保存顺序失败：" + errText, "err");
+        log("No se pudo guardar el orden de los nodos encadenados: " + errText, "err");
+        toast("No se pudo guardar el orden: " + errText, "err");
         return false;
     }
 
@@ -4217,7 +4217,7 @@
         var pending = chainCommitOrder(currentNodes, targetNodes, "");
         if (pending && typeof pending.then === "function") {
             pending.then(function (ok) {
-                if (ok) toast("已撤销排序", "ok");
+                if (ok) toast("Orden anterior restablecido", "ok");
             }, function () {
                 /* chainCommitOrder 内部已处理失败提示 */
             });
@@ -4237,7 +4237,7 @@
         tile.className = "proto-tile";
         var protoText = String(node.protocol || "").toUpperCase();
         tile.textContent = protoText;
-        tile.setAttribute("aria-label", "协议 " + protoText);
+        tile.setAttribute("aria-label", "Protocolo " + protoText);
         item.appendChild(tile);
 
         var body = document.createElement("div");
@@ -4255,7 +4255,7 @@
         source.className = "tag-src " + (isCm ? "is-cm" : "is-custom");
         source.appendChild(chainIcon(isCm ? "i-pool" : "i-plug"));
         var sourceText = document.createElement("span");
-        sourceText.textContent = isCm ? "CM 代理池" : "自定义";
+        sourceText.textContent = isCm ? "Pool de proxies CM" : "Personalizado";
         source.appendChild(sourceText);
         top.appendChild(source);
 
@@ -4263,8 +4263,8 @@
             /* 账密认证：仅钥匙图标的小方块，语义交给 title / aria-label */
             var authTag = document.createElement("span");
             authTag.className = "tag-src is-auth";
-            authTag.setAttribute("title", "已配置账密认证");
-            authTag.setAttribute("aria-label", "账密认证");
+            authTag.setAttribute("title", "Autenticación con usuario y contraseña configurada");
+            authTag.setAttribute("aria-label", "Autenticación con usuario y contraseña");
             authTag.appendChild(chainIcon("i-key"));
             top.appendChild(authTag);
         }
@@ -4292,10 +4292,10 @@
         var btnTest = document.createElement("button");
         btnTest.type = "button";
         btnTest.className = "mini-btn";
-        btnTest.setAttribute("aria-label", "测试 " + String(node.name || ""));
+        btnTest.setAttribute("aria-label", "Probar " + String(node.name || ""));
         btnTest.appendChild(chainIcon("i-refresh"));
         var btnTestText = document.createElement("span");
-        btnTestText.textContent = "测试";
+        btnTestText.textContent = "Probar";
         btnTest.appendChild(btnTestText);
         btnTest.addEventListener("click", runSafely(function () {
             chainClearDeleteConfirm();
@@ -4306,10 +4306,10 @@
         var btnDel = document.createElement("button");
         btnDel.type = "button";
         btnDel.className = "mini-btn is-danger";
-        btnDel.setAttribute("aria-label", "删除 " + String(node.name || ""));
+        btnDel.setAttribute("aria-label", "Eliminar " + String(node.name || ""));
         btnDel.appendChild(chainIcon("i-trash"));
         var btnDelText = document.createElement("span");
-        btnDelText.textContent = "删除";
+        btnDelText.textContent = "Eliminar";
         btnDel.appendChild(btnDelText);
         btnDel.addEventListener("click", runSafely(function () { return chainOnDeleteClick(node); }));
         side.appendChild(btnDel);
@@ -4363,12 +4363,12 @@
         try {
             r = await api("/api/chain");
         } catch (e) {
-            log("读取链式节点失败：" + chainErrText(e), "err");
+            log("No se pudieron leer los nodos encadenados: " + chainErrText(e), "err");
             renderChainList();
             return false;
         }
         if (!r.ok || !r.body || r.body.ok !== true || !Array.isArray(r.body.nodes)) {
-            log("读取链式节点失败：" + errOf(r), "err");
+            log("No se pudieron leer los nodos encadenados: " + errOf(r), "err");
             renderChainList();
             return false;
         }
@@ -4422,8 +4422,8 @@
         if (!state.chain.autoTested) {
             state.chain.autoTested = true;
             if (pending.length > 0) {
-                log("首次访问：自动测试 " + pending.length + " 个链式节点"
-                    + (cachedCount > 0 ? "（" + cachedCount + " 个使用 5 分钟内缓存跳过）" : ""), "info");
+                log("Primera visita: probando automáticamente " + pending.length + " nodos encadenados"
+                    + (cachedCount > 0 ? " (" + cachedCount + " omitidos usando la caché de los últimos 5 minutos)" : ""), "info");
                 runChainTestBatch(pending, { auto: true });
             }
         }
@@ -4541,12 +4541,12 @@
         if (!findChainNodeById(node.id)) return false;
         var finalStatus = ok && last && last.status
             ? last.status
-            : { state: "fail", ms: 0, error: last && last.status && last.status.error ? last.status.error : "验证失败" };
+            : { state: "fail", ms: 0, error: last && last.status && last.status.error ? last.status.error : "La verificación falló" };
         state.chain.statuses[node.id] = finalStatus;
         chainCacheStoreResult(node.id, finalStatus);
         updateChainItem(node);
         if (!state.chain.testingAll) updateChainSummary();
-        if (notify) toast(ok ? "「" + node.name + "」可用" : "「" + node.name + "」不可用", ok ? "ok" : "err");
+        if (notify) toast(ok ? "«" + node.name + "» está disponible" : "«" + node.name + "» no está disponible", ok ? "ok" : "err");
         return ok;
     }
 
@@ -4577,7 +4577,7 @@
                 var ok = await testChainNode(node, false);
                 done += 1;
                 if (ok) okCount += 1;
-                updateChainSummary("已测 " + done + "/" + total + " · 可用 " + okCount);
+                updateChainSummary("Probados " + done + "/" + total + " · disponibles " + okCount);
             }
         }
         try {
@@ -4585,28 +4585,28 @@
             for (var w = 0; w < workerCount; w += 1) workers.push(worker());
             await Promise.all(workers);
         } catch (e) {
-            log("批量测试链式节点异常：" + chainErrText(e), "err");
+            log("Error al probar los nodos encadenados en lote: " + chainErrText(e), "err");
         } finally {
             state.chain.testingAll = false;
             if (chainEl.btnTestAll) chainEl.btnTestAll.disabled = false;
             renderChainList();
             if (auto) updateChainSummary();
-            else updateChainSummary("可用 " + okCount + "/" + total);
+            else updateChainSummary("disponibles " + okCount + "/" + total);
         }
-        log("链式节点" + (auto ? "自动" : "全部") + "测试完成：可用 " + okCount + "/" + total, okCount > 0 ? "ok" : "err");
-        if (!auto) toast("测试完成：可用 " + okCount + "/" + total, okCount > 0 ? "ok" : "err");
+        log("Prueba de nodos encadenados (" + (auto ? "automática" : "completa") + ") terminada: disponibles " + okCount + "/" + total, okCount > 0 ? "ok" : "err");
+        if (!auto) toast("Prueba terminada: disponibles " + okCount + "/" + total, okCount > 0 ? "ok" : "err");
     }
 
     /** 全部测试：忽略缓存强制重测全部已添加节点（并发 ≤ 4）。 */
     async function testAllChainNodes() {
         if (!state.chain.enabled) return;
         if (state.chain.testingAll) {
-            toast("正在测试中，请稍候", "info");
+            toast("La prueba está en curso; espera un momento", "info");
             return;
         }
         var nodes = state.chain.nodes.slice();
         if (!nodes.length) {
-            toast("还没有可测试的链式节点", "info");
+            toast("Todavía no hay nodos encadenados para probar", "info");
             return;
         }
         await runChainTestBatch(nodes, { auto: false });
@@ -4623,11 +4623,11 @@
         btn.textContent = "";
         btn.appendChild(chainIcon("i-trash"));
         var label = document.createElement("span");
-        label.textContent = "删除";
+        label.textContent = "Eliminar";
         btn.appendChild(label);
         btn.disabled = false;
         var node = findChainNodeById(id);
-        if (node) btn.setAttribute("aria-label", "删除 " + String(node.name || ""));
+        if (node) btn.setAttribute("aria-label", "Eliminar " + String(node.name || ""));
     }
 
     /** 把某节点的删除按钮切换为确认态「确定」（红色实心 + i-check）。 */
@@ -4639,10 +4639,10 @@
         btn.textContent = "";
         btn.appendChild(chainIcon("i-check"));
         var label = document.createElement("span");
-        label.textContent = "确定";
+        label.textContent = "Confirmar";
         btn.appendChild(label);
         btn.disabled = false;
-        btn.setAttribute("aria-label", "确认删除 " + String(node.name || ""));
+        btn.setAttribute("aria-label", "Confirmar la eliminación de " + String(node.name || ""));
     }
 
     /** 取消「确定」二次确认态（复位按钮并清除定时器）。 */
@@ -4697,16 +4697,16 @@
             r = await api("/api/chain?id=" + encodeURIComponent(node.id), { method: "DELETE" });
         } catch (e) {
             var failMsg = chainErrText(e);
-            toast("删除失败：" + failMsg, "err");
-            log("删除链式节点失败：" + failMsg, "err");
+            toast("No se pudo eliminar: " + failMsg, "err");
+            log("No se pudo eliminar el nodo encadenado: " + failMsg, "err");
             chainResetDeleteButton(node.id);
             updateChainItem(node);
             return;
         }
         if (!r.ok || !r.body || r.body.ok !== true) {
             var msg = r.body && r.body.error ? r.body.error : errOf(r);
-            toast("删除失败：" + msg, "err");
-            log("删除链式节点失败：" + msg, "err");
+            toast("No se pudo eliminar: " + msg, "err");
+            log("No se pudo eliminar el nodo encadenado: " + msg, "err");
             chainResetDeleteButton(node.id);
             updateChainItem(node);
             return;
@@ -4726,8 +4726,8 @@
         state.chain.removed.push({ node: node, index: curIdx, status: snapshot, restoring: false });
         delete state.chain.statuses[node.id];
         chainCacheDrop(node.id);
-        log("已删除链式节点「" + node.name + "」（可在卡片上撤回）", "ok");
-        toast("已删除「" + node.name + "」· 点卡片右侧撤回按钮可恢复", "ok");
+        log("Nodo encadenado eliminado: «" + node.name + "» (puedes deshacerlo en la tarjeta)", "ok");
+        toast("Se eliminó «" + node.name + "» · pulsa el botón Deshacer a la derecha de la tarjeta para restaurarlo", "ok");
         renderChainList();
         renderCmList();
     }
@@ -4761,7 +4761,7 @@
         item.setAttribute("data-chain-removed", "1");
         item.setAttribute("role", "listitem");
         /* 注意：不能在整卡上设 aria-disabled="true"——会传播给卡片内仍可用的「撤回」按钮，导致读屏 / 自动化把撤回也当成禁用 */
-        item.setAttribute("aria-label", "已删除「" + String(node.name || "") + "」，可点击撤回按钮恢复");
+        item.setAttribute("aria-label", "Se eliminó «" + String(node.name || "") + "»; pulsa el botón Deshacer para restaurarlo");
         var handle = chainDragHandle();
         if (handle.removeAttribute) handle.removeAttribute("title");
         item.appendChild(handle);
@@ -4770,7 +4770,7 @@
         tile.className = "proto-tile";
         var protoText = String(node.protocol || "").toUpperCase();
         tile.textContent = protoText;
-        tile.setAttribute("aria-label", "协议 " + protoText);
+        tile.setAttribute("aria-label", "Protocolo " + protoText);
         item.appendChild(tile);
 
         var body = document.createElement("div");
@@ -4787,15 +4787,15 @@
         source.className = "tag-src " + (isCm ? "is-cm" : "is-custom");
         source.appendChild(chainIcon(isCm ? "i-pool" : "i-plug"));
         var sourceText = document.createElement("span");
-        sourceText.textContent = isCm ? "CM 代理池" : "自定义";
+        sourceText.textContent = isCm ? "Pool de proxies CM" : "Personalizado";
         source.appendChild(sourceText);
         top.appendChild(source);
 
         if (node.username) {
             var authTag = document.createElement("span");
             authTag.className = "tag-src is-auth";
-            authTag.setAttribute("title", "已配置账密认证");
-            authTag.setAttribute("aria-label", "账密认证");
+            authTag.setAttribute("title", "Autenticación con usuario y contraseña configurada");
+            authTag.setAttribute("aria-label", "Autenticación con usuario y contraseña");
             authTag.appendChild(chainIcon("i-key"));
             top.appendChild(authTag);
         }
@@ -4824,14 +4824,14 @@
 
         var status = document.createElement("span");
         status.className = "chip chain-status is-muted";
-        status.setAttribute("title", "已删除，可点右侧撤回按钮恢复");
+        status.setAttribute("title", "Eliminado; pulsa el botón Deshacer de la derecha para restaurarlo");
         var dot = document.createElement("span");
         dot.className = "chip-dot";
         dot.setAttribute("aria-hidden", "true");
         status.appendChild(dot);
         var statusText = document.createElement("span");
         statusText.className = "chain-status-text";
-        statusText.textContent = "已删除";
+        statusText.textContent = "Eliminado";
         status.appendChild(statusText);
         side.appendChild(status);
 
@@ -4840,10 +4840,10 @@
         btnTest.className = "mini-btn";
         btnTest.disabled = true;
         btnTest.tabIndex = -1;
-        btnTest.setAttribute("aria-label", "测试（已删除，不可用）");
+        btnTest.setAttribute("aria-label", "Probar (eliminado, no disponible)");
         btnTest.appendChild(chainIcon("i-refresh"));
         var btnTestText = document.createElement("span");
-        btnTestText.textContent = "测试";
+        btnTestText.textContent = "Probar";
         btnTest.appendChild(btnTestText);
         side.appendChild(btnTest);
 
@@ -4851,8 +4851,8 @@
         btnUndo.type = "button";
         btnUndo.className = "mini-btn is-undo";
         btnUndo.setAttribute("data-chain-undo", "1");
-        btnUndo.setAttribute("aria-label", "撤回删除 " + String(node.name || ""));
-        btnUndo.setAttribute("title", entry.restoring ? "正在撤回…" : "撤回删除");
+        btnUndo.setAttribute("aria-label", "Deshacer la eliminación de " + String(node.name || ""));
+        btnUndo.setAttribute("title", entry.restoring ? "Deshaciendo…" : "Deshacer la eliminación");
         if (entry.restoring) {
             btnUndo.disabled = true;
             var spin = document.createElement("span");
@@ -4860,12 +4860,12 @@
             spin.setAttribute("aria-hidden", "true");
             btnUndo.appendChild(spin);
             var restoringText = document.createElement("span");
-            restoringText.textContent = "撤回中…";
+            restoringText.textContent = "Deshaciendo…";
             btnUndo.appendChild(restoringText);
         } else {
             btnUndo.appendChild(chainIcon("i-undo"));
             var undoText = document.createElement("span");
-            undoText.textContent = "撤回";
+            undoText.textContent = "Deshacer";
             btnUndo.appendChild(undoText);
             btnUndo.addEventListener("click", runSafely(function () { return restoreChainNode(entry); }));
         }
@@ -4886,7 +4886,7 @@
         if (node.source === "cm") {
             var baseName = String(node.name || "").replace(/-\d+$/, "").trim();
             if (!baseName) {
-                toast("撤回失败：无法还原 CM 节点名称", "err");
+                toast("No se pudo deshacer: no se pudo reconstruir el nombre del nodo CM", "err");
                 return;
             }
             payload = {
@@ -4922,23 +4922,23 @@
             var msg = failed || (r && r.body && r.body.error ? r.body.error : errOf(r || { status: "?" }));
             entry.restoring = false;
             renderChainList();
-            toast("撤回失败：" + msg, "err");
-            log("撤回删除节点失败：" + msg, "err");
+            toast("No se pudo deshacer: " + msg, "err");
+            log("No se pudo deshacer la eliminación del nodo: " + msg, "err");
             return;
         }
         var saved = r.body.node;
         if (!saved || !saved.id) {
             entry.restoring = false;
             renderChainList();
-            toast("撤回失败：后端返回异常", "err");
+            toast("No se pudo deshacer: el servidor devolvió una respuesta inesperada", "err");
             return;
         }
         state.chain.removed = state.chain.removed.filter(function (it) { return it !== entry; });
         var pos = Math.max(0, Math.min(Number(entry.index) || 0, state.chain.nodes.length));
         state.chain.nodes.splice(pos, 0, saved);
         if (entry.status) state.chain.statuses[saved.id] = entry.status;
-        log("已撤回删除并恢复链式节点「" + saved.name + "」", "ok");
-        toast("已恢复「" + saved.name + "」", "ok");
+        log("Eliminación deshecha y nodo encadenado restaurado: «" + saved.name + "»", "ok");
+        toast("Se restauró «" + saved.name + "»", "ok");
         renderChainList();
         renderCmList();
         /* 后端把恢复的节点追加在末尾：不在末尾时 PATCH 顺序回到原位置；
@@ -4950,11 +4950,11 @@
             try {
                 var pr = await api("/api/chain", { method: "PATCH", body: { order: order } });
                 if (!pr || !pr.ok || !pr.body || pr.body.ok !== true) {
-                    log("恢复节点原位置失败：顺序已退化为末尾", "err");
+                    log("No se pudo restaurar el nodo en su posición original: quedó al final de la lista", "err");
                     patchFailed = true;
                 }
             } catch (e2) {
-                log("恢复节点原位置失败：" + chainErrText(e2), "err");
+                log("No se pudo restaurar el nodo en su posición original: " + chainErrText(e2), "err");
                 patchFailed = true;
             }
             if (patchFailed) {
@@ -4962,7 +4962,7 @@
                    先对齐再提示：读失败时面板仍停在本地顺序，提示文案必须如实反映 */
                 var synced = await loadChainList();
                 renderCmList();
-                toast(synced ? "顺序保存失败，已按服务端顺序刷新" : "顺序保存失败，且刷新失败，请手动刷新页面", "err");
+                toast(synced ? "No se pudo guardar el orden; la lista se actualizó con el orden del servidor" : "No se pudo guardar el orden ni actualizar la lista; recarga la página manualmente", "err");
             }
         }
     }
@@ -4974,16 +4974,16 @@
         var text = String(name || "").trim();
         if (!text) return "";
         for (var i = 0; i < CHAIN_RESERVED_NAMES.length; i += 1) {
-            if (text === CHAIN_RESERVED_NAMES[i]) return "该名称是 mihomo 保留名，不能使用";
+            if (text === CHAIN_RESERVED_NAMES[i]) return "Ese nombre está reservado por mihomo y no se puede usar";
         }
         for (var j = 0; j < CHAIN_WARP_LABELS.length; j += 1) {
-            if (text === CHAIN_WARP_LABELS[j]) return "该名称与 WARP 节点命名冲突";
+            if (text === CHAIN_WARP_LABELS[j]) return "Ese nombre entra en conflicto con el nombre de un nodo WARP";
         }
-        if (CHAIN_WARP_NAME_RE.test(text)) return "该名称与 WARP 节点命名冲突（<协议>-<序号> 形态）";
-        if (CHAIN_VPNGATE_NAME_RE.test(text)) return "该名称与 VPN Gate 节点命名冲突（-住宅-序号 / -机房-序号 结尾）";
+        if (CHAIN_WARP_NAME_RE.test(text)) return "Ese nombre entra en conflicto con el formato de nombre de los nodos WARP (<protocolo>-<número>)";
+        if (CHAIN_VPNGATE_NAME_RE.test(text)) return "Ese nombre entra en conflicto con el formato de nombre de los nodos VPN Gate (termina en -住宅-<número> / -机房-<número>)";
         for (var k = 0; k < state.chain.nodes.length; k += 1) {
             var node = state.chain.nodes[k];
-            if (node && node.name === text) return "已存在同名链式节点";
+            if (node && node.name === text) return "Ya existe un nodo encadenado con ese nombre";
         }
         return "";
     }
@@ -4996,18 +4996,18 @@
     /** 校验自定义表单里的代理字段（不含名称）；返回 {error, payload}。 */
     function collectCustomProxy() {
         var protocol = chainEl.protocol ? String(chainEl.protocol.value || "").toLowerCase() : "";
-        if (protocol !== "socks5" && protocol !== "http" && protocol !== "https") return { error: "请选择代理协议" };
+        if (protocol !== "socks5" && protocol !== "http" && protocol !== "https") return { error: "Selecciona el protocolo del proxy" };
         var host = chainEl.host ? chainEl.host.value.trim() : "";
         if (host.charAt(0) === "[" && host.charAt(host.length - 1) === "]") host = host.slice(1, -1).trim();
-        if (!chainHostLooksValid(host)) return { error: "请填写合法的代理服务器地址" };
+        if (!chainHostLooksValid(host)) return { error: "Escribe una dirección válida para el servidor proxy" };
         var portText = chainEl.port ? chainEl.port.value.trim() : "";
-        if (!/^\d{1,5}$/.test(portText)) return { error: "端口必须是 1–65535 的整数" };
+        if (!/^\d{1,5}$/.test(portText)) return { error: "El puerto debe ser un número entero entre 1 y 65535" };
         var port = Number(portText);
-        if (!isFinite(port) || port < 1 || port > 65535) return { error: "端口必须是 1–65535 的整数" };
+        if (!isFinite(port) || port < 1 || port > 65535) return { error: "El puerto debe ser un número entero entre 1 y 65535" };
         var username = chainEl.username ? chainEl.username.value.trim() : "";
         var password = chainEl.password ? chainEl.password.value : "";
-        if ((username.length > 0) !== (password.length > 0)) return { error: "用户名与密码必须同时填写或同时留空" };
-        if (username.length > 255 || password.length > 255) return { error: "用户名或密码过长" };
+        if ((username.length > 0) !== (password.length > 0)) return { error: "El usuario y la contraseña deben completarse los dos o dejarse los dos vacíos" };
+        if (username.length > 255 || password.length > 255) return { error: "El usuario o la contraseña es demasiado largo" };
         return {
             error: "",
             payload: { protocol: protocol, host: host, port: port, username: username, password: password }
@@ -5088,14 +5088,14 @@
         var host = chainPreviewHost(chainEl.host ? chainEl.host.value : "");
         var port = chainEl.port ? String(chainEl.port.value || "").trim() : "";
         var complete = host.length > 0 && port.length > 0;
-        chainEl.previewCode.textContent = protocol + "://" + (host || "<服务器>") + ":" + (port || "<端口>");
+        chainEl.previewCode.textContent = protocol + "://" + (host || "<servidor>") + ":" + (port || "<puerto>");
         if (chainEl.preview) chainEl.preview.classList.toggle("is-empty", !complete);
         var hasUser = chainEl.username ? chainEl.username.value.trim().length > 0 : false;
         var hasPass = chainEl.password ? chainEl.password.value.length > 0 : false;
         var mismatch = hasUser !== hasPass;
         var extra = "";
-        if (mismatch) extra = "· 用户名与密码需同时填写";
-        else if (hasUser && hasPass) extra = "· 已填写账密认证";
+        if (mismatch) extra = "· El usuario y la contraseña deben completarse los dos";
+        else if (hasUser && hasPass) extra = "· Autenticación con usuario y contraseña completada";
         if (chainEl.previewExtra) {
             chainEl.previewExtra.textContent = extra;
             chainEl.previewExtra.classList.toggle("is-warn", mismatch);
@@ -5106,7 +5106,7 @@
     function chainSyncPassToggle() {
         if (!chainEl.passToggle || !chainEl.password) return;
         var showing = chainEl.password.type === "text";
-        chainEl.passToggle.setAttribute("aria-label", showing ? "隐藏密码" : "显示密码");
+        chainEl.passToggle.setAttribute("aria-label", showing ? "Ocultar la contraseña" : "Mostrar la contraseña");
         chainEl.passToggle.setAttribute("aria-pressed", showing ? "true" : "false");
         var use = chainEl.passToggle.querySelector("use");
         if (use) use.setAttribute("href", showing ? "#i-eye-off" : "#i-eye");
@@ -5125,12 +5125,12 @@
             var nameError = chainNameErrorText(name);
             var canSubmit = state.chain.checkPassed && !state.chain.submitting && !!name && !nameError;
             chainEl.btnSubmit.disabled = !canSubmit;
-            chainEl.btnSubmit.textContent = state.chain.submitting ? "添加中…" : "添加";
+            chainEl.btnSubmit.textContent = state.chain.submitting ? "Agregando…" : "Agregar";
         }
         if (chainEl.btnCheck) {
             chainEl.btnCheck.disabled = state.chain.verifying || state.chain.submitting || chainCredentialsMismatch();
         }
-        if (chainEl.btnCheckText) chainEl.btnCheckText.textContent = state.chain.verifying ? "验证中…" : "可用性验证";
+        if (chainEl.btnCheckText) chainEl.btnCheckText.textContent = state.chain.verifying ? "Verificando…" : "Verificar disponibilidad";
     }
 
     /** 任意表单字段变化：作废进行中的验证结果并禁用「添加」。 */
@@ -5140,7 +5140,7 @@
         state.chain.checkPassed = false;
         state.chain.checkToken = "";
         chainSetCheckResult(null);
-        chainSetFormError(chainCredentialsMismatch() ? "用户名与密码必须同时填写或同时留空" : "");
+        chainSetFormError(chainCredentialsMismatch() ? "El usuario y la contraseña deben completarse los dos o dejarse los dos vacíos" : "");
         chainUpdateProtocolHint();
         chainUpdateNameError();
         chainRenderPreview();
@@ -5228,9 +5228,9 @@
         renderCmRegionOptions([]);
         if (chainEl.cmList) chainEl.cmList.textContent = "";
         if (chainEl.cmSummary) {
-            chainEl.cmSummary.textContent = "选择地区后自动验证该地区的代理 · " + CHAIN_MS_NOTE;
+            chainEl.cmSummary.textContent = "Al elegir una región, sus proxies se verifican automáticamente · " + CHAIN_MS_NOTE;
         }
-        if (chainEl.cmStatus) chainEl.cmStatus.textContent = "加载后请先在上方选择地区";
+        if (chainEl.cmStatus) chainEl.cmStatus.textContent = "Cuando cargue, elige primero una región arriba";
         if (chainEl.cmLoad) chainEl.cmLoad.disabled = false;
         if (chainEl.modalBackdrop) {
             chainEl.modalBackdrop.classList.remove("is-open");
@@ -5259,11 +5259,11 @@
         if (b.city) geoParts.push(String(b.city));
         var geo = geoParts.join(" · ");
         var parts = [];
-        if (ms > 0) parts.push("CF 边缘节点 → 代理 " + ms + " ms");
-        if (b.ip) parts.push("落地 IP " + String(b.ip) + (geo ? "（" + geo + "）" : ""));
+        if (ms > 0) parts.push("Nodo perimetral de CF → proxy: " + ms + " ms");
+        if (b.ip) parts.push("IP de salida " + String(b.ip) + (geo ? " (" + geo + ")" : ""));
         else if (geo) parts.push(geo);
-        if (!parts.length) return "可用（CF 边缘节点到代理探测成功）";
-        return "可用 · " + parts.join(" · ");
+        if (!parts.length) return "Disponible (la comprobación desde el nodo perimetral de CF hasta el proxy salió bien)";
+        return "Disponible · " + parts.join(" · ");
     }
 
     /* ---------- 自定义代理：验证 / 添加 ---------- */
@@ -5272,7 +5272,7 @@
         if (state.chain.verifying || state.chain.submitting) return;
         var name = chainEl.name ? chainEl.name.value.trim() : "";
         if (!name) {
-            chainSetFormError("请输入节点名称");
+            chainSetFormError("Escribe el nombre del nodo");
             state.chain.checkPassed = false;
             state.chain.checkToken = "";
             chainUpdateCheckButton();
@@ -5300,7 +5300,7 @@
         state.chain.verifying = true;
         state.chain.checkPassed = false;
         state.chain.checkToken = "";
-        chainSetCheckResult({ state: "wait", text: "正在验证代理可用性…" });
+        chainSetCheckResult({ state: "wait", text: "Comprobando si el proxy funciona…" });
         chainUpdateCheckButton();
         var r = null;
         var failed = "";
@@ -5313,7 +5313,7 @@
         state.chain.verifying = false;
         if (failed) {
             state.chain.checkToken = "";
-            chainSetCheckResult({ state: "fail", text: "验证失败：" + failed });
+            chainSetCheckResult({ state: "fail", text: "La verificación falló: " + failed });
             chainUpdateCheckButton();
             return;
         }
@@ -5324,8 +5324,8 @@
             chainSetCheckResult({ state: "ok", text: chainCheckOkText(r.body) });
         } else {
             state.chain.checkToken = "";
-            var reason = r && r.body && r.body.error ? r.body.error : (r ? errOf(r) : "未知错误");
-            chainSetCheckResult({ state: "fail", text: "验证失败：" + reason });
+            var reason = r && r.body && r.body.error ? r.body.error : (r ? errOf(r) : "Error desconocido");
+            chainSetCheckResult({ state: "fail", text: "La verificación falló: " + reason });
         }
         chainUpdateCheckButton();
     }
@@ -5342,7 +5342,7 @@
         var name = chainEl.name ? chainEl.name.value.trim() : "";
         var nameError = chainNameErrorText(name);
         if (!name) {
-            chainSetFormError("请输入节点名称");
+            chainSetFormError("Escribe el nombre del nodo");
             chainUpdateCheckButton();
             return;
         }
@@ -5373,24 +5373,24 @@
         }
         state.chain.submitting = false;
         if (failed) {
-            chainSetFormError("添加失败：" + failed);
-            toast("添加失败", "err");
+            chainSetFormError("No se pudo agregar: " + failed);
+            toast("No se pudo agregar", "err");
             chainUpdateCheckButton();
             return;
         }
         if (r && r.ok && r.body && r.body.ok === true) {
             var saved = r.body.node;
             var label = saved && saved.name ? saved.name : name;
-            toast("已添加「" + label + "」", "ok");
-            log("已添加自定义链式节点「" + label + "」", "ok");
+            toast("Se agregó «" + label + "»", "ok");
+            log("Nodo encadenado personalizado agregado: «" + label + "»", "ok");
             closeChainModal();
             await loadChainList();
             return;
         }
-        var msg = r && r.body && r.body.error ? r.body.error : (r ? errOf(r) : "未知错误");
+        var msg = r && r.body && r.body.error ? r.body.error : (r ? errOf(r) : "Error desconocido");
         var code = r && r.body && r.body.code ? r.body.code : "";
-        chainSetFormError("添加失败：" + msg);
-        toast("添加失败：" + msg, "err");
+        chainSetFormError("No se pudo agregar: " + msg);
+        toast("No se pudo agregar: " + msg, "err");
         if (code === "CHECK_FAILED") state.chain.checkPassed = false;
         chainUpdateCheckButton();
     }
@@ -5404,31 +5404,31 @@
      * @returns {Promise<string>}
      */
     async function fetchWithAutoMirror(originalUrl, description) {
-        var desc = description || "资源";
-        var candidates = [{ url: originalUrl, label: "原始链接" }];
+        var desc = description || "recurso";
+        var candidates = [{ url: originalUrl, label: "enlace original" }];
         if (typeof originalUrl === "string" && originalUrl.indexOf(RAW_GITHUB_PREFIX) === 0) {
             for (var i = 0; i < RAW_MIRROR_DOMAINS.length; i += 1) {
                 candidates.push({
                     url: RAW_MIRROR_DOMAINS[i] + originalUrl.slice(RAW_GITHUB_PREFIX.length),
-                    label: "备用镜像 " + (i + 1)
+                    label: "espejo alternativo " + (i + 1)
                 });
             }
         }
-        console.log("[请求RAW] 进度: 并发拉取 " + desc + "，候选源数量=" + candidates.length);
+        console.log("[Descarga RAW] Progreso: descargando en paralelo " + desc + ", cantidad de fuentes candidatas=" + candidates.length);
         var controllers = [];
         for (var c = 0; c < candidates.length; c += 1) controllers.push(new AbortController());
         var hasWinner = false;
         var requests = candidates.map(function (candidate, index) {
             return (async function () {
                 try {
-                    console.log("[请求RAW] 进度: 发起" + candidate.label + "请求 URL=" + candidate.url);
+                    console.log("[Descarga RAW] Progreso: iniciando la solicitud al " + candidate.label + ", URL=" + candidate.url);
                     var response = await fetchMirrorCandidate(candidate, controllers[index].signal);
                     if (!response.ok) throw new Error("HTTP " + response.status);
                     var text = await response.text();
                     return { url: candidate.url, label: candidate.label, index: index, text: text };
                 } catch (error) {
                     if (!(hasWinner && error && error.name === "AbortError")) {
-                        console.warn("[请求RAW] ❌ " + candidate.label + "拉取失败: " + (error && error.message ? error.message : error));
+                        console.warn("[Descarga RAW] ❌ " + candidate.label + ": falló la descarga: " + (error && error.message ? error.message : error));
                     }
                     throw error;
                 }
@@ -5442,13 +5442,13 @@
                     try { controllers[w].abort(); } catch (e) { /* 忽略 */ }
                 }
             }
-            console.log("[请求RAW] 成功: 从" + winner.label + "拉取 " + desc + "，长度=" + winner.text.length + " 字符");
+            console.log("[Descarga RAW] Correcto: fuente ganadora " + winner.label + ", recurso descargado: " + desc + ", longitud=" + winner.text.length + " caracteres");
             return winner.text;
         } catch (error) {
             var mirrorCount = Math.max(candidates.length - 1, 0);
             throw new Error(mirrorCount > 0
-                ? desc + "拉取失败，已尝试原始链接和全部" + mirrorCount + "个备用镜像"
-                : desc + "拉取失败，原始链接不可用");
+                ? desc + ": falló la descarga; se probaron el enlace original y los " + mirrorCount + " espejos alternativos"
+                : desc + ": falló la descarga; el enlace original no está disponible");
         }
     }
 
@@ -5525,7 +5525,7 @@
         var country = typeof item.country === "string" ? item.country : "";
         var countryEmoji = typeof item.country_emoji === "string" ? item.country_emoji : "";
         // 地区键：优先 country_cn，缺失回退 country，再回退「未知地区」；emoji 仅用于展示
-        var regionName = countryCn.trim() || country.trim() || "未知地区";
+        var regionName = countryCn.trim() || country.trim() || "Región desconocida";
         var continent = typeof item.continent === "string" ? item.continent.trim().toUpperCase() : "";
         var continentCn = typeof item.continent_cn === "string" ? item.continent_cn.trim() : "";
         return {
@@ -5572,7 +5572,7 @@
     }
 
     function cmEntryCountryText(entry) {
-        return entry.countryCn || entry.countryEn || entry.country || entry.city || "未知";
+        return entry.countryCn || entry.countryEn || entry.country || entry.city || "desconocida";
     }
 
     /**
@@ -5622,7 +5622,7 @@
 
     function cmEntryBaseName(entry) {
         var emoji = entry.countryEmoji || "🌐";
-        var country = entry.countryCn || entry.countryEn || entry.country || entry.city || "未知";
+        var country = entry.countryCn || entry.countryEn || entry.country || entry.city || "desconocida";
         return emoji + " " + country + "-" + String(entry.protocol || "").toUpperCase();
     }
 
@@ -5644,7 +5644,7 @@
         for (var i = 0; i < entries.length; i += 1) {
             var entry = entries[i];
             if (!entry) continue;
-            var key = entry.regionKey || "未知地区";
+            var key = entry.regionKey || "Región desconocida";
             if (!Object.prototype.hasOwnProperty.call(map, key)) {
                 map[key] = { key: key, label: key, emoji: entry.regionEmoji || "", count: 0, continent: entry.continent || "OTHER" };
                 list.push(map[key]);
@@ -5664,7 +5664,7 @@
     /** 地区下拉选项文案：<国旗> <地区名>（N 个）。 */
     function cmRegionLabel(region) {
         var prefix = region.emoji ? region.emoji + " " : "";
-        return prefix + region.label + "（" + region.count + " 个）";
+        return prefix + region.label + " (" + region.count + ")";
     }
 
     /** 重建地区下拉选项：首项固定为提醒选择的占位项，其余选项按大洲 optgroup 分组。 */
@@ -5673,7 +5673,7 @@
         chainEl.cmRegion.textContent = "";
         var placeholder = document.createElement("option");
         placeholder.value = "";
-        placeholder.textContent = placeholderText || ((regions && regions.length) ? "请选择地区" : "暂无地区");
+        placeholder.textContent = placeholderText || ((regions && regions.length) ? "Selecciona una región" : "No hay regiones por ahora");
         chainEl.cmRegion.appendChild(placeholder);
         if (!regions || !regions.length) {
             chainEl.cmRegion.value = "";
@@ -5711,18 +5711,18 @@
     }
 
     /** 探测耗时说明（CM 面板与链式面板共用口径：只表示可用性，不代表实际速度）。 */
-    var CHAIN_MS_NOTE = "毫秒数仅表示可用，不代表实际速度。";
+    var CHAIN_MS_NOTE = "Los milisegundos solo indican que funciona, no la velocidad real.";
 
     /** 顶部汇总：共 N 个代理 · M 个地区；并常驻探测耗时说明。 */
     function updateCmSummary(total, regionCount, failedProtocols) {
         if (!chainEl.cmSummary) return;
         if (!total) {
-            chainEl.cmSummary.textContent = "共 0 个代理 · 0 个地区 · " + CHAIN_MS_NOTE;
+            chainEl.cmSummary.textContent = "Total: 0 proxies · 0 regiones · " + CHAIN_MS_NOTE;
             return;
         }
-        var text = "共 " + total + " 个代理 · " + regionCount + " 个地区 · 选择地区后自动验证该地区的代理";
+        var text = "Total: " + total + " proxies · " + regionCount + " regiones · al elegir una región, sus proxies se verifican automáticamente";
         if (failedProtocols && failedProtocols.length) {
-            text += "（" + failedProtocols.join(" / ") + " 列表加载失败）";
+            text += " (" + failedProtocols.join(" / ") + ": no se pudo cargar la lista)";
         }
         chainEl.cmSummary.textContent = text + " · " + CHAIN_MS_NOTE;
     }
@@ -5730,7 +5730,7 @@
     function updateCmStatus(done, total, okCount) {
         if (!chainEl.cmStatus) return;
         var ok = typeof okCount === "number" ? okCount : 0;
-        chainEl.cmStatus.textContent = "已验证 " + done + " / " + total + " · 可用 " + ok;
+        chainEl.cmStatus.textContent = "Verificados " + done + " / " + total + " · disponibles " + ok;
     }
 
     /**
@@ -5753,25 +5753,25 @@
         var btn = refs.btn;
         var status = entry.status || { state: "pending" };
         var key = chainProxyKeyOf(entry);
-        var label = "添加";
+        var label = "Agregar";
         var iconId = "";
         var hidden = false;
         var disabled = true;
         var added = false;
         var primary = false;
         if (status.state === "pending" || status.state === "testing") {
-            label = status.state === "testing" ? "验证中…" : "等待验证";
+            label = status.state === "testing" ? "Verificando…" : "Esperando verificación";
         } else if (status.state !== "ok") {
             hidden = true;
-            label = "不可用";
+            label = "No disponible";
         } else if (isCmEntryAdded(entry)) {
             added = true;
-            label = "已添加";
+            label = "Agregado";
             iconId = "i-check";
         } else if (state.chain.cmAdding[key]) {
-            label = "添加中…";
+            label = "Agregando…";
         } else {
-            label = "添加";
+            label = "Agregar";
             disabled = false;
             primary = true;
         }
@@ -5795,28 +5795,28 @@
         var status = entry.status || { state: "pending" };
         var itemClass = "cm-item";
         var statusCls = "chip cm-state is-muted";
-        var statusText = "待验证";
-        var title = "尚未验证";
+        var statusText = "Por verificar";
+        var title = "Todavía sin verificar";
         var spin = false;
         if (status.state === "testing") {
             itemClass += " is-testing";
             statusCls = "chip cm-state is-warn";
-            statusText = "测试中…";
-            title = "正在验证代理可用性";
+            statusText = "Probando…";
+            title = "Comprobando si el proxy funciona";
             spin = true;
         } else if (status.state === "ok") {
             var ms = Number(status.ms) || 0;
             itemClass += " is-ok";
             if (isCmEntryAdded(entry)) itemClass += " is-added";
             statusCls = "chip cm-state is-ok";
-            statusText = "可用 · " + ms + " ms";
+            statusText = "Disponible · " + ms + " ms";
             /* 毫秒语义：CF 边缘节点到代理的探测耗时，只表示可用性 */
-            title = "CF 边缘节点到该代理的探测耗时 " + ms + " ms，仅表示可用，不代表实际速度";
+            title = "Tiempo de comprobación desde el nodo perimetral de CF hasta este proxy: " + ms + " ms; solo indica que funciona, no la velocidad real";
         } else if (status.state === "fail") {
             itemClass += " is-dim";
             statusCls = "chip cm-state is-danger";
-            statusText = "不可用";
-            title = status.error ? String(status.error) : "代理验证失败";
+            statusText = "No disponible";
+            title = status.error ? String(status.error) : "La verificación del proxy falló";
         }
         setClass(refs.root, itemClass);
         if (refs.status) {
@@ -5875,9 +5875,9 @@
             }
         }
         if (state.chain.cmOnlyUsable) {
-            hint.textContent = pending ? "正在验证该地区的代理，暂无可用代理…" : "该地区还没有验证为可用的代理";
+            hint.textContent = pending ? "Verificando los proxies de esta región; todavía no hay ninguno disponible…" : "En esta región todavía no hay proxies verificados como disponibles";
         } else {
-            hint.textContent = "该地区暂无可展示的代理";
+            hint.textContent = "En esta región no hay proxies para mostrar por ahora";
         }
     }
 
@@ -5923,7 +5923,7 @@
         if (!allEntries.length) {
             var empty = document.createElement("p");
             empty.className = "cm-list-hint";
-            empty.textContent = "暂无可展示的代理，点击「重新加载」重试";
+            empty.textContent = "No hay proxies para mostrar por ahora; pulsa «Recargar» para intentarlo de nuevo";
             chainEl.cmList.appendChild(empty);
             return;
         }
@@ -5932,7 +5932,7 @@
         if (!regionKey) {
             var pick = document.createElement("p");
             pick.className = "cm-list-hint";
-            pick.textContent = "请先在上方选择地区，选择后会自动验证该地区的代理";
+            pick.textContent = "Elige primero una región arriba; al hacerlo, sus proxies se verificarán automáticamente";
             chainEl.cmList.appendChild(pick);
             return;
         }
@@ -5943,7 +5943,7 @@
         if (!entries.length) {
             var noRegion = document.createElement("p");
             noRegion.className = "cm-list-hint";
-            noRegion.textContent = "该地区暂无可展示的代理";
+            noRegion.textContent = "En esta región no hay proxies para mostrar por ahora";
             chainEl.cmList.appendChild(noRegion);
             return;
         }
@@ -5999,7 +5999,7 @@
             var btn = document.createElement("button");
             btn.type = "button";
             btn.className = "btn cm-add";
-            btn.textContent = "添加";
+            btn.textContent = "Agregar";
             (function (boundEntry, boundBtn) {
                 boundBtn.addEventListener("click", runSafely(function () { return addCmEntry(boundEntry); }));
             })(entry, btn);
@@ -6031,16 +6031,16 @@
         state.chain.cmAdding = {};
         state.chain.cmRegions = [];
         state.chain.cmRegion = "";
-        renderCmRegionOptions([], "加载中…");
+        renderCmRegionOptions([], "Cargando…");
         if (chainEl.cmList) chainEl.cmList.textContent = "";
         renderCmList();
         if (chainEl.cmSummary) {
-            chainEl.cmSummary.textContent = "正在汇总代理列表；选择地区后自动验证该地区的代理 · " + CHAIN_MS_NOTE;
+            chainEl.cmSummary.textContent = "Reuniendo las listas de proxies; al elegir una región, sus proxies se verifican automáticamente · " + CHAIN_MS_NOTE;
         }
-        if (chainEl.cmStatus) chainEl.cmStatus.textContent = "正在加载 CM 代理池（SOCKS5 / HTTP / HTTPS）…";
+        if (chainEl.cmStatus) chainEl.cmStatus.textContent = "Cargando el pool de proxies CM (SOCKS5 / HTTP / HTTPS)…";
         if (chainEl.cmLoad) chainEl.cmLoad.disabled = true;
         var results = await Promise.all(CHAIN_CM_PROTOCOLS.map(function (protocol) {
-            return fetchWithAutoMirror(CHAIN_CM_LISTS[protocol], "CM " + protocol.toUpperCase() + " 列表").then(function (text) {
+            return fetchWithAutoMirror(CHAIN_CM_LISTS[protocol], "CM " + protocol.toUpperCase() + " (lista)").then(function (text) {
                 return { protocol: protocol, text: text, error: "" };
             }, function (err) {
                 return { protocol: protocol, text: null, error: chainErrText(err) };
@@ -6078,31 +6078,31 @@
         if (failed.length === CHAIN_CM_PROTOCOLS.length) {
             // 三个协议列表全部失败 / 格式非法：置失败标记后再渲染，避免引导空态与禁用的下拉矛盾
             state.chain.cmLoadFailed = true;
-            renderCmRegionOptions([], "加载失败");
+            renderCmRegionOptions([], "Falló la carga");
             state.chain.cmRegions = [];
             renderCmList();
-            if (chainEl.cmSummary) chainEl.cmSummary.textContent = "加载失败，暂无代理数据 · " + CHAIN_MS_NOTE;
-            if (chainEl.cmStatus) chainEl.cmStatus.textContent = "加载失败：SOCKS5 / HTTP / HTTPS 列表均不可用";
-            toast("CM 代理池加载失败", "err");
-            log("CM 代理池加载失败：三个协议列表均不可用", "err");
+            if (chainEl.cmSummary) chainEl.cmSummary.textContent = "Falló la carga; todavía no hay datos de proxies · " + CHAIN_MS_NOTE;
+            if (chainEl.cmStatus) chainEl.cmStatus.textContent = "Falló la carga: ninguna de las listas SOCKS5 / HTTP / HTTPS está disponible";
+            toast("No se pudo cargar el pool de proxies CM", "err");
+            log("No se pudo cargar el pool de proxies CM: ninguna de las tres listas por protocolo está disponible", "err");
             return;
         }
         state.chain.cmEntries = entries;
         var regions = buildCmRegions(entries);
         state.chain.cmRegions = regions;
-        renderCmRegionOptions(regions, regions.length ? "请选择地区" : "暂无地区");
+        renderCmRegionOptions(regions, regions.length ? "Selecciona una región" : "No hay regiones por ahora");
         updateCmSummary(entries.length, regions.length, failed);
         if (!entries.length) {
             // 三个列表都拉到了但没有任何可解析条目：同样无地区可选，按失败态显示状态文案
             state.chain.cmLoadFailed = true;
             state.chain.cmRegion = "";
-            if (chainEl.cmStatus) chainEl.cmStatus.textContent = "列表为空或没有可解析的代理";
+            if (chainEl.cmStatus) chainEl.cmStatus.textContent = "La lista está vacía o no tiene proxies que se puedan interpretar";
             renderCmList();
             return;
         }
         if (chainEl.cmRegion) chainEl.cmRegion.value = "";
-        if (chainEl.cmStatus) chainEl.cmStatus.textContent = "请在上方选择地区，选择后自动验证该地区的代理";
-        if (failed.length) log("CM 代理池部分列表加载失败：" + failed.join("、"), "err");
+        if (chainEl.cmStatus) chainEl.cmStatus.textContent = "Elige una región arriba; al hacerlo, sus proxies se verificarán automáticamente";
+        if (failed.length) log("Algunas listas del pool de proxies CM no se pudieron cargar: " + failed.join(", "), "err");
         renderCmList();
     }
 
@@ -6198,8 +6198,8 @@
         if (token !== state.chain.cmToken) return;
         updateCmStatus(total, total, okCount);
         renderCmList();
-        log("CM 代理池验证完成：" + (state.chain.cmRegion || "未知地区")
-            + " 可用 " + okCount + "/" + total, okCount > 0 ? "ok" : "info");
+        log("Verificación del pool de proxies CM terminada: " + (state.chain.cmRegion || "Región desconocida")
+            + " disponibles " + okCount + "/" + total, okCount > 0 ? "ok" : "info");
     }
 
     async function addCmEntry(entry) {
@@ -6231,23 +6231,23 @@
         }
         delete state.chain.cmAdding[key];
         if (failed) {
-            toast("添加失败：" + failed, "err");
-            log("CM 代理添加失败：" + failed, "err");
+            toast("No se pudo agregar: " + failed, "err");
+            log("No se pudo agregar el proxy CM: " + failed, "err");
             updateCmItem(entry);
             return;
         }
         if (r && r.ok && r.body && r.body.ok === true) {
             var saved = r.body.node;
             var label = saved && saved.name ? saved.name : baseName;
-            toast("已添加「" + label + "」", "ok");
-            log("已从 CM 代理池添加链式节点「" + label + "」", "ok");
+            toast("Se agregó «" + label + "»", "ok");
+            log("Nodo encadenado agregado desde el pool de proxies CM: «" + label + "»", "ok");
             await loadChainList();
             renderCmList();
             return;
         }
-        var msg = r && r.body && r.body.error ? r.body.error : (r ? errOf(r) : "未知错误");
-        toast("添加失败：" + msg, "err");
-        log("CM 代理添加失败：" + msg, "err");
+        var msg = r && r.body && r.body.error ? r.body.error : (r ? errOf(r) : "Error desconocido");
+        toast("No se pudo agregar: " + msg, "err");
+        log("No se pudo agregar el proxy CM: " + msg, "err");
         updateCmItem(entry);
     }
 
@@ -6261,7 +6261,7 @@
                 try {
                     openChainModal();
                 } catch (e) {
-                    toast("打开添加弹窗失败", "err");
+                    toast("No se pudo abrir la ventana para agregar", "err");
                 }
             });
         }
@@ -6324,10 +6324,10 @@
                         if (entries[i] && entries[i].status && entries[i].status.state === "testing") entries[i].status = { state: "pending" };
                     }
                     renderCmList();
-                    if (chainEl.cmStatus) chainEl.cmStatus.textContent = "请在上方选择地区，选择后自动验证该地区的代理";
+                    if (chainEl.cmStatus) chainEl.cmStatus.textContent = "Elige una región arriba; al hacerlo, sus proxies se verificarán automáticamente";
                     return;
                 }
-                if (chainEl.cmStatus) chainEl.cmStatus.textContent = "正在验证所选地区…";
+                if (chainEl.cmStatus) chainEl.cmStatus.textContent = "Verificando la región seleccionada…";
                 runSafely(function () { return verifyCmRegion(token, key); })();
             });
         }
@@ -6380,17 +6380,17 @@
             var loaded = await Promise.all([loadStatus(false), loadStats()]);
             var body = loaded[0];
             if (body && body.wg && body.masque) {
-                log("已检测到完整凭证，可直接拉取订阅", "ok");
+                log("Se detectaron las credenciales completas; ya puedes descargar la suscripción", "ok");
             } else if (body && (body.wg || body.masque)) {
-                log("凭证不完整，点击「初始化注册」补齐缺失阶段", "info");
+                log("Las credenciales están incompletas; pulsa «Inicializar y registrar» para completar las etapas que faltan", "info");
             } else if (body) {
-                log("凭证尚未注册，点击「初始化注册」开始初始化", "info");
+                log("Las credenciales todavía no están registradas; pulsa «Inicializar y registrar» para empezar la inicialización", "info");
             }
             await loadSubToken();
             renderQr(true);
             renderData();
         } catch (e) {
-            log("加载面板数据失败：" + (e && e.message ? e.message : e), "err");
+            log("No se pudieron cargar los datos del panel: " + (e && e.message ? e.message : e), "err");
             renderData();
         }
     }
@@ -6398,7 +6398,7 @@
     function boot() {
         initTheme();
         bind();
-        log("订阅控制台已加载", "info");
+        log("Consola de suscripción cargada", "info");
         renderData();
         loadInitial();
         loadVersion();

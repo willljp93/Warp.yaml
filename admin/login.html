@@ -1,10 +1,10 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="es" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<title>管理员登录 · WARP.yaml</title>
+<title>Inicio de sesión de administrador · WARP.yaml</title>
 <!--
   说明：本页由未鉴权路由 GET / 返回，而 /admin/*（含 app.css）一律要求鉴权，
   因此登录页不能 <link> 引用 /admin/app.css —— 未登录时那个请求必然 401。
@@ -55,12 +55,12 @@
 
     function syncThemeControls(theme) {
         var next = theme === "dark" ? "light" : "dark";
-        var nextLabel = next === "dark" ? "夜间模式" : "日间模式";
+        var nextLabel = next === "dark" ? "Modo oscuro" : "Modo claro";
         var buttons = document.querySelectorAll("[data-theme-toggle]");
         for (var i = 0; i < buttons.length; i++) {
             var btn = buttons[i];
-            btn.setAttribute("aria-label", "切换到" + nextLabel);
-            btn.setAttribute("title", "切换到" + nextLabel);
+            btn.setAttribute("aria-label", "Cambiar a: " + nextLabel);
+            btn.setAttribute("title", "Cambiar a: " + nextLabel);
             var label = btn.querySelector("[data-theme-label]");
             if (label) label.textContent = nextLabel;
         }
@@ -141,7 +141,7 @@
             loading = !!on;
             btn.disabled = !!on;
             btn.classList.toggle("is-loading", !!on);
-            btnText.textContent = on ? "正在验证…" : "登录并进入面板";
+            btnText.textContent = on ? "Verificando…" : "Iniciar sesión y entrar al panel";
             input.readOnly = !!on;
             if (toggle) toggle.disabled = !!on;
         }
@@ -152,7 +152,7 @@
                 input.type = show ? "text" : "password";
                 toggle.classList.toggle("is-visible", show);
                 toggle.setAttribute("aria-pressed", show ? "true" : "false");
-                var label = show ? "隐藏密码" : "显示密码";
+                var label = show ? "Ocultar contraseña" : "Mostrar contraseña";
                 toggle.setAttribute("aria-label", label);
                 toggle.title = label;
                 try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
@@ -171,7 +171,7 @@
 
             var password = input.value;
             if (!password) {
-                showError("请输入管理员密码");
+                showError("Ingresa la contraseña de administrador");
                 input.focus();
                 return;
             }
@@ -187,7 +187,7 @@
             })
                 .then(function (res) {
                     return res.json().catch(function () {
-                        return { ok: false, error: "响应解析失败（HTTP " + res.status + "）" };
+                        return { ok: false, error: "No se pudo leer la respuesta (HTTP " + res.status + ")" };
                     }).then(function (body) {
                         return { status: res.status, body: body };
                     });
@@ -198,17 +198,17 @@
                         return;
                     }
                     if (r.status === 401) {
-                        showError("密码错误");
+                        showError("Contraseña incorrecta");
                     } else if (r.status === 429) {
-                        showError((r.body && r.body.error) || "尝试次数过多，请 10 分钟后再试");
+                        showError((r.body && r.body.error) || "Demasiados intentos. Espera 10 minutos e inténtalo de nuevo");
                     } else {
-                        showError((r.body && r.body.error) || ("登录失败（HTTP " + r.status + "）"));
+                        showError((r.body && r.body.error) || ("No se pudo iniciar sesión (HTTP " + r.status + ")"));
                     }
                     setLoading(false);
                     input.select();
                 })
                 .catch(function (e) {
-                    showError("网络错误：" + (e && e.message ? e.message : e));
+                    showError("Error de red: " + (e && e.message ? e.message : e));
                     setLoading(false);
                 });
         });
@@ -259,7 +259,7 @@
             setText("topo-wg-count", String(wg));
             setText("topo-h2-count", String(h2));
             setText("topo-h3-count", String(h3));
-            setText("topo-sub-count", total + " 节点 · 1 条链接");
+            setText("topo-sub-count", total + " nodos · 1 enlace");
             setText("stage-node-total", String(total));
         }).catch(function () {
             /* 读取失败：静默保留内置默认值 */
@@ -1566,7 +1566,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 </head>
 <body>
 
-<a class="skip-link" href="#login-form">跳到登录表单</a>
+<a class="skip-link" href="#login-form">Ir al formulario de inicio de sesión</a>
 
 <!-- SVG icon sprite（内联，无外链） -->
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
@@ -1587,7 +1587,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 <div class="auth-page">
 
     <header class="auth-top">
-        <a class="brand" href="/" aria-label="WARP.yaml 登录页">
+        <a class="brand" href="/" aria-label="Página de inicio de sesión de WARP.yaml">
             <span class="brand-mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M4.5 8.5 8 16l4-7 4 7 3.5-7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </span>
@@ -1595,15 +1595,15 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         </a>
 
         <div class="auth-top-actions">
-            <a class="top-link" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" aria-label="项目源码（GitHub，新窗口打开）" title="项目源码（GitHub）">
+            <a class="top-link" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" aria-label="Código fuente del proyecto (GitHub, se abre en una ventana nueva)" title="Código fuente del proyecto (GitHub)">
                 <svg class="icon icon-fill" aria-hidden="true"><use href="#i-github"></use></svg>
-                <span>项目源码</span>
+                <span>Código fuente</span>
                 <svg class="icon" aria-hidden="true"><use href="#i-arrow-up-right"></use></svg>
             </a>
-            <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换到夜间模式" title="切换到夜间模式">
+            <button class="theme-toggle" type="button" data-theme-toggle aria-label="Cambiar a: Modo oscuro" title="Cambiar a: Modo oscuro">
                 <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
                 <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
-                <span class="theme-label" data-theme-label>夜间模式</span>
+                <span class="theme-label" data-theme-label>Modo oscuro</span>
             </button>
         </div>
     </header>
@@ -1629,12 +1629,12 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
                     <span class="pulse-dot" aria-hidden="true"></span>
                     Cloudflare Workers · Mihomo
                 </div>
-                <h1 id="stage-title">把 WARP 凭证，<br>变成<em>一条随时可用的订阅</em>。</h1>
-                <p class="stage-lede">在 Cloudflare Workers 上完成凭证注册、节点生成与订阅分发。一次初始化，多端导入。</p>
+                <h1 id="stage-title">Las credenciales de WARP,<br>en <em>una suscripción lista</em>.</h1>
+                <p class="stage-lede">Registro de credenciales, generación de nodos y distribución de la suscripción en Cloudflare Workers. Se configura una vez y se importa en todos los dispositivos.</p>
             </div>
 
             <div class="stage-visual">
-                <svg viewBox="0 0 560 250" role="img" aria-label="WireGuard、MASQUE H2 与 MASQUE H3 三类节点汇聚成一条 mihomo 订阅">
+                <svg viewBox="0 0 560 250" role="img" aria-label="Nodos WireGuard, MASQUE H2 y MASQUE H3 que se unen en una suscripción de mihomo">
                     <!-- 左侧三类凭证 -->
                     <rect class="topo-node" x="8" y="30" width="156" height="40" rx="20"/>
                     <circle cx="28" cy="50" r="4" fill="var(--accent)"/>
@@ -1672,7 +1672,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
                     <path d="M290 108l6.5 14 7.5-14 7.5 14 6.5-14" fill="none" stroke="var(--brand-tile-fg)" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
 
                     <text class="topo-text" x="304" y="194" text-anchor="middle">WARP.yaml</text>
-                    <text class="topo-text topo-text--muted" x="304" y="210" text-anchor="middle">mihomo · 3 个策略组</text>
+                    <text class="topo-text topo-text--muted" x="304" y="210" text-anchor="middle">mihomo · 3 grupos</text>
 
                     <!-- 输出订阅 -->
                     <path class="topo-line topo-line--accent" d="M358 118 H408"/>
@@ -1680,49 +1680,49 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
                     <circle cx="358" cy="118" r="3" fill="var(--accent)"/>
 
                     <rect class="topo-node topo-node--accent" x="408" y="90" width="146" height="56" rx="15"/>
-                    <text class="topo-text topo-text--accent" x="424" y="111">SUBSCRIPTION</text>
-                    <text class="topo-text" x="424" y="130" id="topo-sub-count">98 节点 · 1 条链接</text>
+                    <text class="topo-text topo-text--accent" x="424" y="111">SUSCRIPCIÓN</text>
+                    <text class="topo-text" x="424" y="130" id="topo-sub-count">98 nodos · 1 enlace</text>
 
                     <!-- 细节点缀 -->
                     <g class="topo-plus">
                         <path d="M192 212h10M197 207v10"/>
                         <path d="M388 30h10M393 25v10"/>
                     </g>
-                    <text class="topo-text topo-text--muted" x="8" y="234">CF EDGE</text>
-                    <text class="topo-text topo-text--muted" x="552" y="234" text-anchor="end">MIHOMO READY</text>
+                    <text class="topo-text topo-text--muted" x="8" y="234">BORDE DE CF</text>
+                    <text class="topo-text topo-text--muted" x="552" y="234" text-anchor="end">MIHOMO LISTO</text>
                 </svg>
             </div>
 
-            <div class="stage-stats" aria-label="订阅规模">
+            <div class="stage-stats" aria-label="Alcance de la suscripción">
                 <div class="stage-stat">
                     <strong id="stage-node-total">98</strong>
-                    <span>节点自动展开</span>
+                    <span>nodos desplegados automáticamente</span>
                 </div>
                 <div class="stage-stat">
                     <strong>3</strong>
-                    <span>协议：AWG / H2 / H3</span>
+                    <span>Protocolos: AWG / H2 / H3</span>
                 </div>
                 <div class="stage-stat">
                     <strong>1</strong>
-                    <span>条链接，全端导入</span>
+                    <span>enlace para importar en todos los dispositivos</span>
                 </div>
             </div>
         </section>
 
         <section class="auth-panel" aria-labelledby="login-title">
             <div class="auth-form-wrap">
-                <div class="auth-eyebrow">Admin Access</div>
-                <h2 id="login-title">管理员登录</h2>
-                <p class="auth-lede">输入管理员密码，进入订阅控制台。</p>
+                <div class="auth-eyebrow">Acceso de administrador</div>
+                <h2 id="login-title">Iniciar sesión</h2>
+                <p class="auth-lede">Ingresa la contraseña de administrador para entrar al panel de la suscripción.</p>
 
                 <form id="login-form" novalidate>
-                    <label class="field-label" for="password">管理员密码</label>
+                    <label class="field-label" for="password">Contraseña de administrador</label>
                     <div class="input-shell" id="password-shell">
                         <svg class="icon field-icon" aria-hidden="true"><use href="#i-lock"></use></svg>
                         <input id="password" name="password" type="password" autocomplete="current-password"
-                               placeholder="请输入管理员密码" required aria-describedby="login-error">
+                               placeholder="Tu contraseña de administrador" required aria-describedby="login-error">
                         <button class="input-action" id="toggle-password" type="button"
-                                aria-label="显示密码" aria-pressed="false" title="显示密码">
+                                aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">
                             <svg class="icon icon-eye" aria-hidden="true"><use href="#i-eye"></use></svg>
                             <svg class="icon icon-eye-off" aria-hidden="true"><use href="#i-eye-off"></use></svg>
                         </button>
@@ -1735,7 +1735,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 
                     <button class="btn-auth" id="login-btn" type="submit">
                         <span class="spinner" aria-hidden="true"></span>
-                        <span id="login-btn-text">登录并进入面板</span>
+                        <span id="login-btn-text">Iniciar sesión y entrar al panel</span>
                         <svg class="icon arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
                     </button>
                 </form>
@@ -1744,13 +1744,13 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
             <footer class="auth-panel-foot">
                 <span class="foot-lock">
                     <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
-                    仅限管理员访问
+                    Solo para administradores
                 </span>
                 <div class="foot-links">
-                    <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="CM 技术交流群" title="CM 技术交流群">
+                    <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="Grupo de intercambio técnico de CM" title="Grupo de intercambio técnico de CM">
                         <svg class="icon icon-fill" aria-hidden="true"><use href="#i-telegram"></use></svg>
                     </a>
-                    <a class="foot-version" id="foot-version" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" title="GitHub 项目地址">
+                    <a class="foot-version" id="foot-version" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" title="Ver el proyecto en GitHub">
                         <svg class="icon" aria-hidden="true"><use href="#i-version"></use></svg>
                         <span class="foot-version-text" id="foot-version-text">v1.0.0</span>
                     </a>

@@ -522,7 +522,7 @@ async function kvPutJson(env, key, value, options) {
 }
 
 function errText(e) {
-    if (!e) return "未知错误";
+    if (!e) return "Error desconocido";
     const msg = e && e.message ? e.message : String(e);
     return msg.length > 200 ? msg.slice(0, 200) + "..." : msg;
 }
@@ -769,8 +769,8 @@ function assertWgPrivateKey(k) {
     let n = -1;
     try { n = ub64(k).length; } catch { /* 非法 base64 */ }
     if (n !== 32) {
-        throw new Error(`WG private-key 必须是 32 字节 base64，当前 ${n < 0 ? "不是合法 base64" : n + " 字节"}`
-            + (n === 121 ? "（这是 MASQUE 的 P-256 SEC1 私钥，二者不通用）" : ""));
+        throw new Error(`La clave privada WG (private-key) debe ser base64 de 32 bytes; actualmente ${n < 0 ? "no es base64 válido" : "tiene " + n + " bytes"}`
+            + (n === 121 ? " (esta es la clave privada SEC1 P-256 de MASQUE; no son intercambiables)" : ""));
     }
 }
 
@@ -978,8 +978,8 @@ async function regCall(path, method, body, token, stats) {
 
     throw new RegError(rateLimited ? "RATE_LIMITED" : "FAILED",
         rateLimited
-            ? `注册服务繁忙，请稍后重试（已尝试 ${attempts} 次）`
-            : `注册服务暂时不可用，请稍后重试（已尝试 ${attempts} 次）`);
+            ? `El servicio de registro está ocupado. Inténtalo de nuevo más tarde (se hicieron ${attempts} intentos)`
+            : `El servicio de registro no está disponible por el momento. Inténtalo de nuevo más tarde (se hicieron ${attempts} intentos)`);
 }
 
 /** WireGuard reserved 兜底值：旧 KV 记录没有 reserved / client_id 缺失或非法时使用。 */
@@ -1197,7 +1197,7 @@ async function handleReg(env, request) {
         return json({
             ok: false,
             stage,
-            error: errors.length ? errors.map((e) => `${e.stage}: ${e.message}`).join(" / ") : "注册失败",
+            error: errors.length ? errors.map((e) => `${e.stage}: ${e.message}`).join(" / ") : "El registro falló",
             tried: stats.tries,
             tries: errors.map((e) => `${e.stage}[${e.code}] ${e.message}`),
         }, rateLimited ? 429 : 502);
@@ -1422,82 +1422,82 @@ const IPS_JSON_KEY_RE = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
 //  由 renderMihomoConfig 按行替换，注释行不参与替换）。
 const MIHOMO_TEMPLATE = `
 # ============================================================================
-# mihomo 基础订阅模板（Warp.yaml 项目内置）
+# Plantilla base de suscripción de mihomo (integrada en el proyecto Warp.yaml)
 # ----------------------------------------------------------------------------
-# 用途：
-#   本文件是「模板」，不是可直接使用的成品配置。生成器（_worker.js）读取本文件，
-#   完成占位符替换后输出最终订阅 YAML。分区顺序 = 最终输出字段顺序，请勿随意重排。
+# Uso:
+#   Este archivo es una «plantilla», no una configuración lista para usar. El generador (_worker.js) lo lee,
+#   reemplaza los marcadores y produce el YAML final de suscripción. El orden de secciones = orden de campos de salida; no lo reordenes sin motivo.
 #
-# 节点与分组约定（内置端点来自 _worker.js 的 CFG.endpoints；生成订阅时可由 ADMIN_RAW_BASE 的
-#   ips.json 同名协议块实时覆盖，拉取失败 / 结构非法一律回退内置 CFG.endpoints）：
-#   端点按协议区分 IP 与端口并交叉展开（IP 外层、端口内层；ips 里自带合法端口的条目
-#   只生成 1 个该端口节点、不与 ports 交叉），序号按协议各自从 1 递增
-#   节点名格式：协议-序号（不含端点，端点见各节点 server/port 字段）
-#   例：AmneziaWG-1 / MASQUE_H2-1 / MASQUE_H3-1（同协议内序号各自从 1 递增）
-#   协议固定三种：AmneziaWG、MASQUE_H2、MASQUE_H3（改标签见 PROTOCOL_* 常量）
-#   分组为「🚀 节点选择」（select）、「⚡ 自动选择」（url-test）、「🏠 落地选择」（select），定义见下方 proxy-groups。
-#   组名以 emoji 开头便于在客户端里一眼区分用途（组名含 emoji 与空格，YAML 里一律双引号）。
-#   节点名含连字符与下划线（如 MASQUE_H2-1），流式列表里一律保持双引号（生成器已用 JSON.stringify 输出）。
+# Convención de nodos y grupos (los endpoints integrados vienen de CFG.endpoints en _worker.js; al generar la suscripción, el bloque
+#   del mismo protocolo en ips.json de ADMIN_RAW_BASE puede sobrescribirlos en vivo; si la descarga falla o la estructura no es válida, se vuelve a CFG.endpoints):
+#   Los endpoints se cruzan por protocolo según IP y puerto (IP por fuera, puerto por dentro; una entrada de ips con puerto válido propio
+#   genera solo 1 nodo con ese puerto y no se cruza con ports); la numeración de cada protocolo empieza en 1 y sube de uno en uno.
+#   Formato del nombre del nodo: protocolo-número (sin el endpoint; el endpoint va en los campos server/port de cada nodo)
+#   Ejemplo: AmneziaWG-1 / MASQUE_H2-1 / MASQUE_H3-1 (dentro de cada protocolo, la numeración empieza en 1)
+#   Hay tres protocolos fijos: AmneziaWG, MASQUE_H2 y MASQUE_H3 (para cambiar las etiquetas, ver las constantes PROTOCOL_*)
+#   Los grupos son «🚀 Selección de nodo» (select), «⚡ Selección automática» (url-test) y «🏠 Selección de salida» (select); ver proxy-groups más abajo.
+#   El nombre del grupo empieza con un emoji para distinguir su uso de un vistazo en el cliente (lleva emoji y espacios: en YAML va siempre entre comillas dobles).
+#   Los nombres de nodo llevan guiones y guiones bajos (p. ej. MASQUE_H2-1): en las listas en línea van siempre entre comillas dobles (el generador los emite con JSON.stringify).
 #
-# 占位符（只有这五个，名字固定，请勿新增第六个；按行替换，注释行不参与替换）：
-#   __PROXIES__     位于 proxies: 之下，独占一行（保留 2 空格缩进）。
-#                   生成时被替换为节点列表项，每项以 "- " 开头、整体缩进 2 空格。
-#   __NODE_NAMES__  位于 proxy-groups 各分组的 proxies: 流式列表内（🚀 节点选择 / ⚡ 自动选择 各出现一次）。
-#                   生成时被替换为 "节点A", "节点B" 形式的逗号分隔带引号列表。
-#   __CHAIN_PROXIES__    位于 proxies: 之下（__PROXIES__ 行之后），独占一行（保留 2 空格缩进）。
-#                   生成时被替换为链式落地节点（socks5 / http / https）列表项；无节点时整行删除。
-#   __VPNGATE_PROXIES__  位于 proxies: 之下（__CHAIN_PROXIES__ 行之后），独占一行（保留 2 空格缩进）。
-#                   生成时被替换为 VPN Gate OpenVPN 落地节点列表项；无可用节点时整行删除。
-#   __LANDING_PROXIES__  位于「🏠 落地选择」分组的 proxies: 行（独占该行的值位置）。
-#                   生成时被替换为 ["🚀 节点选择"] 或 ["🚀 节点选择", 链式节点..., "🇦🇺 澳大利亚-住宅-1", ...]。
-#                   首项固定为「🚀 节点选择」= 不套落地（沿用 🚀 节点选择 的结果）。
-#                   链式节点按 KV 数组顺序（默认添加顺序，可在管理面板拖拽调整）排在 VPN Gate 节点之前；
-#                   VPN Gate 成员先排序再添加：国家代码 ASCII 升序 → 住宅优先于机房 → 序号数值升序
-#                   （故 🇯🇵 日本-住宅-2 排在 🇯🇵 日本-住宅-10 前、🇯🇵 日本-住宅-* 全部排在 🇯🇵 日本-机房-* 前）。
-#                   排序只作用于 VPN Gate 部分，proxies: 里的节点定义顺序不变。
+# Marcadores (solo estos cinco, con nombres fijos; no agregues un sexto; se reemplazan por línea y las líneas de comentario no se reemplazan):
+#   __PROXIES__     Va debajo de proxies:, solo en su línea (conserva la sangría de 2 espacios).
+#                   Al generar, se reemplaza por los elementos de la lista de nodos; cada uno empieza con "- " y todo lleva sangría de 2 espacios.
+#   __NODE_NAMES__  Va dentro de la lista en línea proxies: de cada grupo en proxy-groups (aparece una vez en 🚀 Selección de nodo y una en ⚡ Selección automática).
+#                   Al generar, se reemplaza por una lista entre comillas separada por comas, del tipo "nodoA", "nodoB".
+#   __CHAIN_PROXIES__    Va debajo de proxies: (después de la línea de __PROXIES__), solo en su línea (conserva la sangría de 2 espacios).
+#                   Al generar, se reemplaza por los nodos de salida en cadena (socks5 / http / https); si no hay nodos, la línea entera se elimina.
+#   __VPNGATE_PROXIES__  Va debajo de proxies: (después de la línea de __CHAIN_PROXIES__), solo en su línea (conserva la sangría de 2 espacios).
+#                   Al generar, se reemplaza por los nodos de salida OpenVPN de VPN Gate; si no hay nodos disponibles, la línea entera se elimina.
+#   __LANDING_PROXIES__  Va en la línea proxies: del grupo «🏠 Selección de salida» (ocupa solo la posición del valor en esa línea).
+#                   Al generar, se reemplaza por ["🚀 Selección de nodo"] o por ["🚀 Selección de nodo", nodos en cadena..., "🇦🇺 Australia-residencial-1", ...].
+#                   El primer elemento es siempre «🚀 Selección de nodo» = sin salida adicional (se usa el resultado de 🚀 Selección de nodo).
+#                   Los nodos en cadena van antes que los de VPN Gate, en el orden del arreglo de KV (orden de agregado por defecto; se puede arrastrar en el panel de administración);
+#                   los miembros de VPN Gate se ordenan antes de agregarlos: código de país en ASCII ascendente → residencial antes que centro de datos → número ascendente
+#                   (así, 🇯🇵 Japón-residencial-2 va antes que 🇯🇵 Japón-residencial-10, y todos los 🇯🇵 Japón-residencial-* van antes que los 🇯🇵 Japón-centro de datos-*).
+#                   El orden solo afecta a la parte de VPN Gate; el orden de definición de nodos en proxies: no cambia.
 #
-# 校验（生成后必做，替换后的成品文件）：
+# Validación (obligatoria tras generar, sobre el archivo final ya reemplazado):
 #   mihomo -t -f ./warp.yaml
 #
-# 自检（替换是否漏做；注释行里出现占位符名属正常，故先剔除注释行）：
-#   grep -vE '^[[:space:]]*#' ./warp.yaml | grep -nE '__[A-Z0-9_]+__'   # 必须无输出
+# Autocomprobación (que no falte ningún reemplazo; en los comentarios es normal que aparezcan nombres de marcadores, por eso se excluyen primero):
+#   grep -vE '^[[:space:]]*#' ./warp.yaml | grep -nE '__[A-Z0-9_]+__'   # no debe dar salida
 #
-# 兼容性：mihomo 内核 >= v1.19.25（OpenVPN 出站自该版本引入，落地节点需此版本；建议 >= v1.19.29，
-#   data-ciphers / ping / handshake-timeout / tls-* 自该版本起才被解析）；已按 Clash Verge Rev /
-#   Clash Party / OpenClash 的通用字段写，未使用任何只有单一客户端才认的私有字段。
-#   注：FlClash 0.9.6+ 改用 Concord（Rust）内核，会因 VPN Gate 的 X.509 v1 客户端证书报
-#   UnsupportedCertVersion 而 set aside 全部落地节点（WARP 节点不受影响）。
+# Compatibilidad: núcleo mihomo >= v1.19.25 (la salida OpenVPN se introdujo en esa versión y los nodos de salida la necesitan; se recomienda >= v1.19.29,
+#   porque data-ciphers / ping / handshake-timeout / tls-* solo se interpretan desde esa versión); está escrito con campos comunes de Clash Verge Rev /
+#   Clash Party / OpenClash, sin ningún campo privado que solo reconozca un cliente.
+#   Nota: FlClash 0.9.6+ usa el núcleo Concord (Rust) y, por el certificado de cliente X.509 v1 de VPN Gate, reporta
+#   UnsupportedCertVersion y deja de lado (set aside) todos los nodos de salida (los nodos WARP no se ven afectados).
 #
-# 注意：本文件单独运行会因 proxies 为空（仍是占位符字符串）而报错，属预期行为。
+# Ojo: si este archivo se ejecuta solo, dará error porque proxies está vacío (sigue siendo el texto del marcador); es el comportamiento esperado.
 # ============================================================================
 
 # ---------------------------------------------------------------------------
-# 1. 运行入口（客户端全局行为，通常不需要改）
+# 1. Entrada de ejecución (comportamiento global del cliente; normalmente no hay que tocarlo)
 # ---------------------------------------------------------------------------
 mixed-port: 7890
 allow-lan: false
 mode: rule
 log-level: info
 ipv6: false
-# 降低延迟测量误差：统一用同一次握手结果，避免 urltest 抖动
+# Reduce el error al medir la latencia: se usa el resultado de un mismo handshake y se evita la oscilación de urltest
 unified-delay: true
 tcp-concurrent: true
 find-process-mode: strict
-# TLS 指纹：全局字段 global-client-fingerprint 已被官方弃用，
-# 需要指纹伪装请在节点内用 client-fingerprint 设置（本模板不注入）
-# 仅监听本机，避免把控制端口暴露到局域网
+# Huella TLS: el campo global global-client-fingerprint ya fue deprecado oficialmente;
+# si necesitas simular la huella, configúrala dentro del nodo con client-fingerprint (esta plantilla no la inyecta)
+# Escucha solo en esta máquina, para no exponer el puerto de control a la red local
 external-controller: 127.0.0.1:9090
-# 需要远程管理面板时取消下一行注释，并换成自己的强随机口令
+# Si necesitas un panel de administración remoto, descomenta la línea siguiente y pon tu propia contraseña larga y aleatoria
 # secret: "CHANGE_ME_TO_A_LONG_RANDOM_SECRET"
 
 profile:
-  # 记住每个分组上一次手选的节点
+  # Recuerda el último nodo elegido a mano en cada grupo
   store-selected: true
-  # 记住 fake-ip 映射，减少重启后 DNS 抖动
+  # Recuerda la asignación fake-ip y reduce la inestabilidad de DNS tras reiniciar
   store-fake-ip: true
 
 # ---------------------------------------------------------------------------
-# 2. geodata（GEOIP 规则与 geosite: 策略依赖，必须有）
+# 2. geodata (las reglas GEOIP y la política geosite: dependen de esto; es obligatorio)
 # ---------------------------------------------------------------------------
 geox-url:
   geoip: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@release/geoip.dat"
@@ -1507,17 +1507,17 @@ geo-auto-update: true
 geo-update-interval: 24
 
 # ---------------------------------------------------------------------------
-# 3. DNS（fake-ip + 国内 DoH 解析，并按 geosite 分流国内外域名）
+# 3. DNS (fake-ip + resolución DoH de China, separando dominios de China y del extranjero según geosite)
 # ---------------------------------------------------------------------------
 dns:
   enable: true
   ipv6: false
-  # 只监听本机；需要给局域网其它设备提供 DNS（如路由器场景）时再改为 0.0.0.0:1053
-  # （TUN 场景由 dns-hijack 在进程内处理，不依赖该端口对外可达）
+  # Escucha solo en esta máquina; si hay que dar DNS a otros equipos de la red local (p. ej. como router), cámbialo a 0.0.0.0:1053
+  # (en modo TUN lo maneja dns-hijack dentro del proceso y no depende de que ese puerto sea alcanzable desde fuera)
   listen: 127.0.0.1:1053
   enhanced-mode: fake-ip
   fake-ip-range: 198.18.0.1/16
-  # 这些域名不能走 fake-ip：局域网、NTP、STUN、腾讯登录态校验
+  # Estos dominios no pueden ir por fake-ip: red local, NTP, STUN y la comprobación de sesión de Tencent
   fake-ip-filter:
     - "+.lan"
     - "+.local"
@@ -1526,19 +1526,19 @@ dns:
     - "+.ntp.org"
     - "time.*.com"
     - "+.stun.*"
-  # 引导 DNS 只能是纯 IP，不能填 DoH 域名（鸡生蛋问题）
+  # El DNS de arranque solo puede ser una IP pura, no un dominio DoH (problema del huevo y la gallina)
   default-nameserver:
     - 223.5.5.5
     - 119.29.29.29
-  # 业务 DNS：国内 DoH，无代理时也能直连解析
+  # DNS principal: DoH de China, resuelve directo incluso sin proxy
   nameserver:
     - https://dns.alidns.com/dns-query
     - https://doh.pub/dns-query
-  # 解析代理节点域名时用国内 DNS，避免节点域名走代理造成死锁
+  # Para resolver los dominios de los nodos proxy se usa DNS de China, para que el dominio del nodo no pase por el proxy y cause un bloqueo
   proxy-server-nameserver:
     - 223.5.5.5
     - 119.29.29.29
-  # 按 geosite 分流：国内域名用国内 DoH，海外域名用海外 DoH（避免解析被污染）
+  # Separación por geosite: dominios de China con DoH de China y dominios del extranjero con DoH del extranjero (evita respuestas contaminadas)
   nameserver-policy:
     "geosite:cn":
       - https://dns.alidns.com/dns-query
@@ -1548,23 +1548,23 @@ dns:
       - https://dns.google/dns-query
 
 # ---------------------------------------------------------------------------
-# 4. TUN（默认关闭；客户端需要全局接管流量时改为 true）
+# 4. TUN (apagado por defecto; ponlo en true si el cliente debe tomar todo el tráfico)
 # ---------------------------------------------------------------------------
 tun:
   enable: false
   stack: mixed
-  # 网卡名：不填由内核按平台自动取名（macOS 只接受 utun* 前缀，指定别的名字会启动失败）
+  # Nombre de la interfaz: si se deja vacío, el núcleo lo pone según la plataforma (macOS solo acepta el prefijo utun*; otro nombre impide arrancar)
   # device: mihomo
   auto-route: true
   auto-detect-interface: true
   dns-hijack:
     - "any:53"
     - "tcp://any:53"
-  # 需要强制接管（含系统级应用）时取消注释
+  # Descomenta si necesitas tomar el tráfico a la fuerza (incluidas las aplicaciones del sistema)
   # strict-route: true
 
 # ---------------------------------------------------------------------------
-# 5. sniffer（从 TLS/HTTP 握手还原真实域名，提升规则命中率）
+# 5. sniffer (recupera el dominio real desde el handshake TLS/HTTP y mejora el acierto de las reglas)
 # ---------------------------------------------------------------------------
 sniffer:
   enable: true
@@ -1578,15 +1578,15 @@ sniffer:
       ports: [443, 8443]
     QUIC:
       ports: [443, 8443]
-  # 这些域名的流量不做嗅探（设备云、苹果推送）
+  # El tráfico de estos dominios no se inspecciona (nube de dispositivos y notificaciones push de Apple)
   skip-domain:
     - "Mijia Cloud"
     - "+.push.apple.com"
 
 # ---------------------------------------------------------------------------
-# 6. proxies（占位符：生成时整行替换为节点列表，每项 2 空格缩进 + "- " 开头）
-#    __CHAIN_PROXIES__ 行 = 链式落地节点（socks5 / http / https，无节点时整行删除）
-#    __VPNGATE_PROXIES__ 行 = VPN Gate OpenVPN 落地节点（无可用节点时整行删除）
+# 6. proxies (marcador: al generar, la línea entera se reemplaza por la lista de nodos, cada uno con sangría de 2 espacios y empezando con "- ")
+#    Línea __CHAIN_PROXIES__ = nodos de salida en cadena (socks5 / http / https; si no hay nodos, la línea entera se elimina)
+#    Línea __VPNGATE_PROXIES__ = nodos de salida OpenVPN de VPN Gate (si no hay nodos disponibles, la línea entera se elimina)
 # ---------------------------------------------------------------------------
 proxies:
   __PROXIES__
@@ -1594,45 +1594,45 @@ proxies:
   __VPNGATE_PROXIES__
 
 # ---------------------------------------------------------------------------
-# 7. proxy-groups（分组名被 rules 与生成器引用，改名需同步改 rules）
-#    🚀 节点选择（手选）→ ⚡ 自动选择（测速）；两者均引用全部 WARP 节点，节点名自带协议 / 序号，便于手选与排障
-#    🏠 落地选择（默认首项「🚀 节点选择」= 不套落地）→ 🚀 节点选择（沿用其结果）/ 某个落地节点（链式出口）
-#    组名以 emoji 开头便于一眼区分用途；组名含 emoji 与空格，必须双引号（JSON.stringify 风格）。
+# 7. proxy-groups (rules y el generador citan los nombres de grupo; si renombras uno, cambia también rules)
+#    🚀 Selección de nodo (manual) → ⚡ Selección automática (por velocidad); ambos citan todos los nodos WARP y el nombre ya trae protocolo / número, útil para elegir a mano y diagnosticar
+#    🏠 Selección de salida (primer elemento por defecto «🚀 Selección de nodo» = sin salida adicional) → 🚀 Selección de nodo (usa su resultado) / un nodo de salida (salida en cadena)
+#    El nombre del grupo empieza con un emoji para distinguir su uso de un vistazo; lleva emoji y espacios, así que va entre comillas dobles (estilo JSON.stringify).
 # ---------------------------------------------------------------------------
 proxy-groups:
-  # 主选择器：默认跟随「⚡ 自动选择」，也可手选具体节点或 DIRECT
-  - name: "🚀 节点选择"
+  # Selector principal: por defecto sigue a «⚡ Selección automática», pero también puedes elegir un nodo concreto o DIRECT
+  - name: "🚀 Selección de nodo"
     type: select
-    proxies: ["⚡ 自动选择", __NODE_NAMES__, DIRECT]
-  # 延迟自动测速：全部节点里挑当前最快的
-  - name: "⚡ 自动选择"
+    proxies: ["⚡ Selección automática", __NODE_NAMES__, DIRECT]
+  # Prueba automática de latencia: elige el nodo más rápido en ese momento entre todos
+  - name: "⚡ Selección automática"
     type: url-test
     url: "https://www.gstatic.com/generate_204"
     interval: 150
     tolerance: 50
     proxies: [__NODE_NAMES__]
-  # 住宅落地出口：默认首项（0 号）固定「🚀 节点选择」= 不追加落地（沿用 🚀 节点选择 的结果，保持原行为）；
-  # 其余成员按「国家代码升序 → 住宅优先于机房 → 序号数值升序」排序后再添加（避免多国节点交错）；
-  # 选中任一落地节点即链式：🚀 节点选择（WARP 载体，见节点块的 dialer-proxy）→ VPN Gate OpenVPN 出口
-  # 注意：mihomo 的 openvpn 出站只支持 TCP，VPN Gate 侧也只发 IPv4（节点块里 udp: true 仅为内核 outbound 宣告）
-  - name: "🏠 落地选择"
+  # Salida residencial: el primer elemento por defecto (posición 0) es siempre «🚀 Selección de nodo» = sin salida adicional (usa el resultado de 🚀 Selección de nodo y mantiene el comportamiento original);
+  # el resto de miembros se ordena por «código de país ascendente → residencial antes que centro de datos → número ascendente» antes de agregarlo (evita mezclar nodos de varios países);
+  # al elegir cualquier nodo de salida se forma la cadena: 🚀 Selección de nodo (transporte WARP, ver dialer-proxy en el bloque del nodo) → salida OpenVPN de VPN Gate
+  # Ojo: la salida openvpn de mihomo solo admite TCP y VPN Gate solo entrega IPv4 (el udp: true del bloque del nodo es solo el anuncio outbound del núcleo)
+  - name: "🏠 Selección de salida"
     type: select
     proxies: __LANDING_PROXIES__
 
 # ---------------------------------------------------------------------------
-# 8. rule-providers（规则集在线拉取 + 本地缓存，无需内置大文件）
-#    镜像切换：把下方 URL 中的
+# 8. rule-providers (conjuntos de reglas descargados en línea + caché local, sin archivos grandes integrados)
+#    Cambio de espejo: en las URL de abajo, reemplaza
 #      https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/
-#    整体替换为
+#    entero por
 #      https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/meta/
-#    即从 jsDelivr 换回 GitHub 直连（两条链路均已实测可用）。
-#    关于 proxy: DIRECT —— 规则集默认走「规则匹配」下载，会命中 MATCH 落到「🏠 落地选择」；
-#    节点全不可用时规则集永远拉不下来（ruleCount 恒为 0），分流形同失效。
-#    jsDelivr 国内可直连，故显式 proxy: DIRECT：没有可用节点也能拉到规则集。
-#    若把 URL 换成 raw.githubusercontent 且本机直连不通，再把 proxy: DIRECT 改为 proxy: 🏠 落地选择。
+#    y pasas de jsDelivr a la descarga directa de GitHub (ambas rutas están probadas y funcionan).
+#    Sobre proxy: DIRECT: por defecto, los conjuntos de reglas se descargan siguiendo el emparejamiento de reglas y caerían en MATCH, en «🏠 Selección de salida»;
+#    si ningún nodo funciona, los conjuntos nunca se descargan (ruleCount queda siempre en 0) y la separación de tráfico queda inútil.
+#    jsDelivr se alcanza directo desde China, por eso se pone proxy: DIRECT explícito: los conjuntos se descargan aunque no haya nodos disponibles.
+#    Si cambias la URL a raw.githubusercontent y la conexión directa desde esta máquina no funciona, cambia proxy: DIRECT por proxy: 🏠 Selección de salida.
 # ---------------------------------------------------------------------------
 rule-providers:
-  # 内网 / RFC1918 网段（CIDR 列表，避免局域网流量被 MATCH 丢进代理）
+  # Red interna / rangos RFC1918 (lista CIDR, para que el tráfico local no caiga en MATCH y termine en el proxy)
   lan-ip:
     type: http
     behavior: ipcidr
@@ -1683,27 +1683,27 @@ rule-providers:
     url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@meta/geo/geosite/geolocation-!cn.yaml"
 
 # ---------------------------------------------------------------------------
-# 9. rules（自上而下首次命中即生效，顺序不可变）
-#    RULE-SET 里的 name 必须与上方 rule-providers 的 key 逐字一致；
-#    target 必须是已存在的分组名，或内置策略 DIRECT / REJECT。
+# 9. rules (se aplica la primera que coincide, de arriba abajo; el orden no se puede cambiar)
+#    El name de RULE-SET debe coincidir letra por letra con la clave de rule-providers de arriba;
+#    el target debe ser un grupo existente o una política integrada DIRECT / REJECT.
 # ---------------------------------------------------------------------------
 rules:
-  # 内网 / RFC1918 网段直连，必须在最前
+  # Red interna / rangos RFC1918 directos, obligatoriamente primero
   - RULE-SET,lan-ip,DIRECT,no-resolve
-  # 局域网 / 私有域名直连
+  # Dominios locales / privados directos
   - RULE-SET,private,DIRECT
-  # 广告拦截
+  # Bloqueo de anuncios
   - RULE-SET,ads,REJECT
-  # 国内域名直连
+  # Dominios de China directos
   - RULE-SET,cn-domain,DIRECT
-  # 国内 IP 直连（no-resolve：不触发额外 DNS 解析）
+  # IP de China directas (no-resolve: no dispara una resolución DNS extra)
   - RULE-SET,cn-ip,DIRECT,no-resolve
-  # 境外域名走代理（先经「🏠 落地选择」：默认首项 🚀 节点选择 = 不套落地）
-  - RULE-SET,proxy-domain,🏠 落地选择
-  # geodata 兜底：国内 IP 仍直连
+  # Dominios fuera de China por proxy (primero por «🏠 Selección de salida»: por defecto, 🚀 Selección de nodo = sin salida adicional)
+  - RULE-SET,proxy-domain,🏠 Selección de salida
+  # Respaldo con geodata: las IP de China siguen directas
   - GEOIP,CN,DIRECT
-  # 其余全部走代理（经「🏠 落地选择」出网）
-  - MATCH,🏠 落地选择
+  # Todo lo demás por proxy (sale por «🏠 Selección de salida»)
+  - MATCH,🏠 Selección de salida
 
 `;
 
@@ -2359,7 +2359,7 @@ function uniqueNodeName(used, base) {
             return candidate;
         }
     }
-    throw new Error(`节点名冲突过多，无法为 ${base} 分配唯一名称`);
+    throw new Error(`Hay demasiados conflictos de nombres de nodo; no se pudo asignar un nombre único para ${base}`);
 }
 
 // AmneziaWG I1 伪造 DNS A 应答的域名池。
@@ -2510,7 +2510,7 @@ function GetAmneziaWG(dev, endpoint, name = PROTOCOL_AWG) {
  * @returns {string} YAML 列表项文本（首字符为 "\n"）
  */
 function masqueNode(dev, endpoint, name, network) {
-    if (!dev || !dev.publicKey) throw new Error("MASQUE 设备缺少边缘公钥，无法 pinning");
+    if (!dev || !dev.publicKey) throw new Error("Al dispositivo MASQUE le falta la clave pública del borde; no se puede aplicar el pinning");
     const protocol = network === "h2" ? PROTOCOL_H2 : PROTOCOL_H3;
     const fallback = defaultEndpoint(protocol, dev);
     const target = parseEndpoint(endpoint, fallback.port, fallback);
@@ -2637,7 +2637,7 @@ function vpnGateCountryCodeFromFlag(name) {
     if (a < 0x1F1E6 || a > 0x1F1FF || b < 0x1F1E6 || b > 0x1F1FF) return "";
     return String.fromCharCode(65 + (a - 0x1F1E6), 65 + (b - 0x1F1E6));
 }
-/** 落地节点类别在「🏠 落地选择」成员列表里的排序优先级：住宅在前（0），机房在后（1）。 */
+/** 落地节点类别在「🏠 Selección de salida」成员列表里的排序优先级：住宅在前（0），机房在后（1）。 */
 const VPNGATE_SORT_RANK_HOME = 0;
 const VPNGATE_SORT_RANK_IDC = 1;
 
@@ -2679,7 +2679,7 @@ function vpnGateSortKey(name) {
 }
 
 /**
- * 「🏠 落地选择」成员列表的排序比较器（内部函数，不导出；纯函数、确定性、严格全序，绝不返回 NaN）。
+ * 「🏠 Selección de salida」成员列表的排序比较器（内部函数，不导出；纯函数、确定性、严格全序，绝不返回 NaN）。
  *
  * 排序键优先级：
  *   1. 国家代码（由国旗 emoji 反解出的 ISO 代码）按 ASCII 升序（`AU` < `JP` < `KR` → 同国节点连成一段）；
@@ -2709,16 +2709,16 @@ function compareVpnGateNames(a, b) {
 }
 
 /**
- * 把「🏠 落地选择」分组的成员列表渲染成流式列表（`["🚀 节点选择"]` 或
- * `["🚀 节点选择", "我的落地-1", "🇦🇺 澳大利亚-住宅-1", "🇯🇵 日本-住宅-1", ...]`）。
- * 首项固定为「🚀 节点选择」= 不套落地（沿用 🚀 节点选择 的结果，行为等价于「不套落地」）；
+ * 把「🏠 Selección de salida」分组的成员列表渲染成流式列表（`["🚀 Selección de nodo"]` 或
+ * `["🚀 Selección de nodo", "我的落地-1", "🇦🇺 澳大利亚-住宅-1", "🇯🇵 日本-住宅-1", ...]`）。
+ * 首项固定为「🚀 Selección de nodo」= 不套落地（沿用 🚀 Selección de nodo 的结果，行为等价于「不套落地」）；
  * 其后依次是链式落地节点名（保持传入顺序 = KV 数组顺序，默认添加顺序、可在面板拖拽调整，不排序）与 VPN Gate 落地节点名
  * （先排序再添加：国家代码升序 → 住宅优先于机房 → 序号数值升序，见 compareVpnGateNames），
  * 避免多国节点交错、序号跳跃；空名（null / undefined / ""）照旧跳过；重复名只保留第一个；
  * 不修改传入数组。所有项（含首项）统一 JSON.stringify：组名含 emoji 与空格，带双引号才能被 YAML 正确解析。
  * @param {string[]} vpnGateNames VPN Gate 落地节点名列表（按 proxies 里的定义顺序传入，此处排序只影响本分组）
  * @param {string[]} [chainNames] 链式落地节点名列表（按当前节点顺序传入，保持原顺序）
- * @returns {string} 带方括号的流式列表文本；非数组/空数组时返回 `["🚀 节点选择"]`
+ * @returns {string} 带方括号的流式列表文本；非数组/空数组时返回 `["🚀 Selección de nodo"]`
  */
 function renderLandingProxies(vpnGateNames, chainNames = []) {
     const names = Array.isArray(vpnGateNames) ? vpnGateNames : [];
@@ -2728,8 +2728,8 @@ function renderLandingProxies(vpnGateNames, chainNames = []) {
         .filter((text) => text !== "")
         .sort(compareVpnGateNames);
     const chain = Array.isArray(chainNames) ? chainNames : [];
-    const items = [JSON.stringify("🚀 节点选择")];
-    const seen = new Set(["🚀 节点选择"]);
+    const items = [JSON.stringify("🚀 Selección de nodo")];
+    const seen = new Set(["🚀 Selección de nodo"]);
     for (const raw of chain) {
         const text = normalizeVpnGateName(raw);
         if (text === "" || seen.has(text)) continue;
@@ -2766,9 +2766,9 @@ function normalizeProxyBlock(block) {
  *                          的分块风格一致），无则整行删除（不留空行）；
  *   - __VPNGATE_PROXIES__  独占行，有落地节点则替换为节点块（其前补 1 个空行，与 WARP 节点块
  *                          的分块风格一致），无则整行删除（不留空行）；
- *   - __NODE_NAMES__       行内替换为全部 WARP 节点名（🚀 节点选择 / ⚡ 自动选择 两组各一次）；
- *   - __LANDING_PROXIES__  行内替换为 ["🚀 节点选择"] 或 ["🚀 节点选择", 链式节点..., "🇦🇺 澳大利亚-住宅-1", ...]；
- *                          首项固定「🚀 节点选择」，其后是链式节点（保持传入顺序）与 VPN Gate 节点
+ *   - __NODE_NAMES__       行内替换为全部 WARP 节点名（🚀 Selección de nodo / ⚡ Selección automática 两组各一次）；
+ *   - __LANDING_PROXIES__  行内替换为 ["🚀 Selección de nodo"] 或 ["🚀 Selección de nodo", 链式节点..., "🇦🇺 澳大利亚-住宅-1", ...]；
+ *                          首项固定「🚀 Selección de nodo」，其后是链式节点（保持传入顺序）与 VPN Gate 节点
  *                          （先按国家代码升序 → 住宅优先于机房 → 序号数值升序排序，见 compareVpnGateNames）。
  *
  * @param {string} template MIHOMO_TEMPLATE 原文
@@ -2783,7 +2783,7 @@ function normalizeProxyBlock(block) {
  *                        省略/空串时删除占位行；
  *        vpnGateNames: VPN Gate 节点名列表（按 proxies 定义顺序传入），注入 __LANDING_PROXIES__；
  *                        渲染时先排序再添加（国家代码升序 → 住宅优先于机房 → 序号数值升序），
- *                        首项固定为「🚀 节点选择」；传入数组不会被原地修改
+ *                        首项固定为「🚀 Selección de nodo」；传入数组不会被原地修改
  * @returns {string} 可被 mihomo 直接加载的完整 YAML
  */
 function renderMihomoConfig(template, {
@@ -2842,20 +2842,20 @@ function renderMihomoConfig(template, {
 /**
  * 生成最终订阅 YAML：按端点配置交叉展开生成全部 WARP 节点，填充策略组与节点名，
  * 并把链式落地节点（socks5 / http / https）与已选点的 VPN Gate OpenVPN 落地节点（带 name）
- * 拼进 proxies 与「🏠 落地选择」分组。
+ * 拼进 proxies 与「🏠 Selección de salida」分组。
  * 节点块排版：WARP 块之间、链式块之间、落地节点块之间，以及相邻两类节点块之间，
  * 均以恰好 1 个空行分隔（空行对 YAML 合法，便于人眼分辨相邻节点块）。
  * @param {object} wg AmneziaWG 设备记录
  * @param {object} masque MASQUE 设备记录
  * @param {object[]} [vpnGateNodes] 已选点的 VPN Gate 节点数组（元素含 name 与渲染所需字段）；
- *        省略/空数组时「🏠 落地选择」不含 VPN Gate 成员，输出为 WARP 节点 + 3 个分组；
+ *        省略/空数组时「🏠 Selección de salida」不含 VPN Gate 成员，输出为 WARP 节点 + 3 个分组；
  *        数组顺序 = proxies: 里的落地节点定义顺序（库存 + 上游合并顺序），此处不做排序；
- *        「🏠 落地选择」成员列表另由 renderLandingProxies 排序（国家代码升序 → 住宅优先于机房 →
- *        序号数值升序，首项固定「🚀 节点选择」），两者顺序可以不同
+ *        「🏠 Selección de salida」成员列表另由 renderLandingProxies 排序（国家代码升序 → 住宅优先于机房 →
+ *        序号数值升序，首项固定「🚀 Selección de nodo」），两者顺序可以不同
  * @param {object} [endpoints] 端点配置（缺省用内置 CFG.endpoints；可为在线拉取后的合并结果）
  * @param {boolean} [includeIpv6] 是否为 IPv6 来源请求（为 true 时追加各协议 ipv6s 补充节点）
  * @param {object[]} [chainNodes] 链式落地节点数组（按当前节点顺序传入，直接决定 proxies 与
- *        「🏠 落地选择」里的相对顺序）；省略/空数组时输出与改动前保持等价
+ *        「🏠 Selección de salida」里的相对顺序）；省略/空数组时输出与改动前保持等价
  * @returns {string} 可被 mihomo 直接加载的完整 YAML（确定性输出，无时间戳）
  */
 function 生成完整配置(wg, masque, vpnGateNodes = [], endpoints = CFG.endpoints, includeIpv6 = false, chainNodes = []) {
@@ -2997,7 +2997,7 @@ function shadowrocketWgLink(dev, endpoint, name) {
  * @throws {Error} 设备缺少边缘公钥时（与 masqueNode 同一道校验）
  */
 function shadowrocketMasqueLink(dev, endpoint, name, network) {
-    if (!dev || !dev.publicKey) throw new Error("MASQUE 设备缺少边缘公钥，无法 pinning");
+    if (!dev || !dev.publicKey) throw new Error("Al dispositivo MASQUE le falta la clave pública del borde; no se puede aplicar el pinning");
     const protocol = network === "h2" ? PROTOCOL_H2 : PROTOCOL_H3;
     const fallback = defaultEndpoint(protocol, dev);
     const target = parseEndpoint(endpoint, fallback.port, fallback);
@@ -3077,7 +3077,7 @@ function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, include
  * 取舍（见 demo/XEHN VPNGate OpenVPN 家宽落地实现分析.md §2.1 / §5.1 / §6 / §12）：
  *   - 只收 TCP：mihomo 的 openvpn 出站只有 TCP 拨号路径，UDP 中继不可能可用；
  *   - 只收内联 ca / cert / key 齐全的 profile：缺凭据无法渲染出站；
- *   - 落地节点经载体拨出：节点块固定带 dialer-proxy（指向「🚀 节点选择」）；
+ *   - 落地节点经载体拨出：节点块固定带 dialer-proxy（指向「🚀 Selección de nodo」）；
  *   - 家宽 / 机房用离线先验：HostName 以 public-vpn 开头视为机房（排序靠后），其余按家宽；
  *   - 节点命名：`<国旗> <中文国家名>-<住宅|机房>-<序号>`（国旗与国名间有一个空格），如 `🇯🇵 日本-住宅-1`、`🇯🇵 日本-机房-1`
  *     （国旗由上游 `CountryShort` 转区域指示符；中文名统一由 Intl.DisplayNames 生成，
@@ -3093,7 +3093,7 @@ function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, include
  *     `{"kv":库存有效节点数,"upstream":上游本次有效节点数,"merged":最终下发节点数,"stats":{分组计数}}`
  *     （见 summarizeVpnGateNodeStats / logVpnGatePoolStats），只含数量与「国家代码 + 类别」分组名，
  *     不含 token / host / 端口 / 凭据；日志失败静默忽略，绝不影响订阅响应。
- * 任何失败（网络、解析、KV）都不影响订阅生成：落地节点为空时「🏠 落地选择」只剩 ["🚀 节点选择"]。
+ * 任何失败（网络、解析、KV）都不影响订阅生成：落地节点为空时「🏠 Selección de salida」只剩 ["🚀 Selección de nodo"]。
  * ------------------------------------------------------------------------- */
 
 /** VPN Gate 公共 API 地址（iphone CSV 接口，第 14 列为 .ovpn 的 base64）。 */
@@ -3107,7 +3107,7 @@ const VPNGATE_MAX_NODES = 24;
 /** 拉取 VPN Gate API 的超时（毫秒）；超时后保留流式读取中已完整收到的 CSV 行。 */
 const VPNGATE_TIMEOUT_MS = 6000;
 /** 落地节点块 dialer-proxy 固定指向的分组（WARP 载体，组名带 emoji）。 */
-const VPNGATE_DIALER_PROXY = "🚀 节点选择";
+const VPNGATE_DIALER_PROXY = "🚀 Selección de nodo";
 /** 落地节点命名的类别后缀：家宽（普通节点，排序靠前）与机房（public-vpn 前缀的节点）。 */
 const VPNGATE_LABEL_HOME = "住宅";
 const VPNGATE_LABEL_IDC = "机房";
@@ -4014,15 +4014,15 @@ async function serveAdminAsset(env, url) {
     const base = rawBase(env);
     let file = url.pathname.slice("/admin/".length);
     if (file === "" || file.endsWith("/")) file += "index.html";
-    if (file.includes("..")) return text("路径非法", 403);
+    if (file.includes("..")) return text("Ruta no válida", 403);
 
     let upstream;
     try {
         upstream = await fetch(`${base}/${file}`, { cf: { cacheEverything: true, cacheTtl: 300 } });
     } catch (e) {
-        return text(`上游请求失败：${errText(e)}`, 502);
+        return text(`La solicitud al servidor de origen falló: ${errText(e)}`, 502);
     }
-    if (!upstream.ok) return text(`上游返回 ${upstream.status}`, upstream.status);
+    if (!upstream.ok) return text(`El servidor de origen respondió ${upstream.status}`, upstream.status);
 
     const ext = file.split(".").pop().toLowerCase();
     // 构造全新响应头：天然丢掉 raw 的 CSP / X-Content-Type-Options / X-Frame-Options /
@@ -4039,12 +4039,12 @@ async function serveAdminAsset(env, url) {
 
 function fallbackLoginHtml() {
     return `<!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="es" data-theme="light">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>管理员登录 · WARP.yaml</title>
+<title>Inicio de sesión de administrador · WARP.yaml</title>
 <script>
 /* 主题在绘制前确定，避免闪烁：缓存优先，首次加载跟随系统并立即写入缓存。 */
 (function () {
@@ -4064,12 +4064,12 @@ function fallbackLoginHtml() {
 
     function syncControls(theme) {
         var next = theme === "dark" ? "light" : "dark";
-        var nextLabel = next === "dark" ? "夜间模式" : "日间模式";
+        var nextLabel = next === "dark" ? "modo nocturno" : "modo diurno";
         var buttons = document.querySelectorAll("[data-theme-toggle]");
         for (var i = 0; i < buttons.length; i++) {
             var btn = buttons[i];
-            btn.setAttribute("aria-label", "切换到" + nextLabel);
-            btn.setAttribute("title", "切换到" + nextLabel);
+            btn.setAttribute("aria-label", "Cambiar a " + nextLabel);
+            btn.setAttribute("title", "Cambiar a " + nextLabel);
             var label = btn.querySelector("[data-theme-label]");
             if (label) label.textContent = nextLabel;
         }
@@ -4136,7 +4136,7 @@ function fallbackLoginHtml() {
             loading = !!on;
             btn.disabled = !!on;
             btn.classList.toggle("is-loading", !!on);
-            btnText.textContent = on ? "正在验证…" : "登录并进入面板";
+            btnText.textContent = on ? "Verificando…" : "Iniciar sesión y entrar al panel";
             input.readOnly = !!on;
             if (toggle) toggle.disabled = !!on;
         }
@@ -4147,7 +4147,7 @@ function fallbackLoginHtml() {
                 input.type = show ? "text" : "password";
                 toggle.classList.toggle("is-visible", show);
                 toggle.setAttribute("aria-pressed", show ? "true" : "false");
-                var label = show ? "隐藏密码" : "显示密码";
+                var label = show ? "Ocultar contraseña" : "Mostrar contraseña";
                 toggle.setAttribute("aria-label", label);
                 toggle.title = label;
                 try { input.focus({ preventScroll: true }); } catch (e) { input.focus(); }
@@ -4165,7 +4165,7 @@ function fallbackLoginHtml() {
             if (loading) return;
             var password = input.value;
             if (!password) {
-                showError("请输入管理员密码");
+                showError("Escribe la contraseña de administrador");
                 input.focus();
                 return;
             }
@@ -4180,7 +4180,7 @@ function fallbackLoginHtml() {
             })
                 .then(function (res) {
                     return res.json().catch(function () {
-                        return { ok: false, error: "响应解析失败（HTTP " + res.status + "）" };
+                        return { ok: false, error: "No se pudo interpretar la respuesta (HTTP " + res.status + ")" };
                     }).then(function (body) {
                         return { status: res.status, body: body };
                     });
@@ -4190,14 +4190,14 @@ function fallbackLoginHtml() {
                         location.replace("/admin/");
                         return;
                     }
-                    if (r.status === 401) showError("密码错误");
-                    else if (r.status === 429) showError((r.body && r.body.error) || "尝试次数过多，请 10 分钟后再试");
-                    else showError((r.body && r.body.error) || ("登录失败（HTTP " + r.status + "）"));
+                    if (r.status === 401) showError("Contraseña incorrecta");
+                    else if (r.status === 429) showError((r.body && r.body.error) || "Demasiados intentos. Inténtalo de nuevo en 10 minutos.");
+                    else showError((r.body && r.body.error) || ("No se pudo iniciar sesión (HTTP " + r.status + ")"));
                     setLoading(false);
                     input.select();
                 })
                 .catch(function (e) {
-                    showError("网络错误：" + (e && e.message ? e.message : e));
+                    showError("Error de red: " + (e && e.message ? e.message : e));
                     setLoading(false);
                 });
         });
@@ -4377,7 +4377,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
 </head>
 <body>
 
-<a class="skip-link" href="#login-form">跳到登录表单</a>
+<a class="skip-link" href="#login-form">Saltar al formulario de inicio de sesión</a>
 
 <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
     <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
@@ -4396,37 +4396,37 @@ html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
 
 <div class="page">
     <header class="top">
-        <a class="brand" href="/" aria-label="WARP.yaml 登录页">
+        <a class="brand" href="/" aria-label="Página de inicio de sesión de WARP.yaml">
             <span class="brand-mark" aria-hidden="true">
                 <svg viewBox="0 0 24 24"><path d="M4.5 8.5 8 16l4-7 4 7 3.5-7.5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </span>
             <span class="brand-word">WARP<em>.yaml</em></span>
         </a>
         <div class="top-actions">
-            <a class="icon-link" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" aria-label="项目源码（GitHub，新窗口打开）" title="项目源码（GitHub）">
+            <a class="icon-link" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" aria-label="Código fuente del proyecto (GitHub, se abre en una ventana nueva)" title="Código fuente del proyecto (GitHub)">
                 <svg class="icon icon-fill" aria-hidden="true"><use href="#i-github"></use></svg>
             </a>
-            <button class="theme-toggle" type="button" data-theme-toggle aria-label="切换到夜间模式" title="切换到夜间模式">
+            <button class="theme-toggle" type="button" data-theme-toggle aria-label="Cambiar a modo nocturno" title="Cambiar a modo nocturno">
                 <svg class="icon icon-moon" aria-hidden="true"><use href="#i-moon"></use></svg>
                 <svg class="icon icon-sun" aria-hidden="true"><use href="#i-sun"></use></svg>
-                <span class="theme-label" data-theme-label>夜间模式</span>
+                <span class="theme-label" data-theme-label>Modo nocturno</span>
             </button>
         </div>
     </header>
 
     <main class="card">
-        <div class="eyebrow">Admin Access</div>
-        <h1>管理员登录</h1>
-        <p class="lede">输入管理员密码，进入订阅控制台。</p>
+        <div class="eyebrow">Acceso de administrador</div>
+        <h1>Inicio de sesión de administrador</h1>
+        <p class="lede">Escribe la contraseña de administrador para entrar a la consola de la suscripción.</p>
 
         <form id="login-form" novalidate>
-            <label class="field-label" for="password">管理员密码</label>
+            <label class="field-label" for="password">Contraseña de administrador</label>
             <div class="input-shell" id="password-shell">
                 <svg class="icon field-icon" aria-hidden="true"><use href="#i-lock"></use></svg>
                 <input id="password" name="password" type="password" autocomplete="current-password"
-                       placeholder="请输入管理员密码" required aria-describedby="login-error">
+                       placeholder="Escribe la contraseña de administrador" required aria-describedby="login-error">
                 <button class="input-action" id="toggle-password" type="button"
-                        aria-label="显示密码" aria-pressed="false" title="显示密码">
+                        aria-label="Mostrar contraseña" aria-pressed="false" title="Mostrar contraseña">
                     <svg class="icon icon-eye" aria-hidden="true"><use href="#i-eye"></use></svg>
                     <svg class="icon icon-eye-off" aria-hidden="true"><use href="#i-eye-off"></use></svg>
                 </button>
@@ -4439,7 +4439,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
 
             <button class="btn-auth" id="login-btn" type="submit">
                 <span class="spinner" aria-hidden="true"></span>
-                <span id="login-btn-text">登录并进入面板</span>
+                <span id="login-btn-text">Iniciar sesión y entrar al panel</span>
                 <svg class="icon arrow" aria-hidden="true"><use href="#i-arrow-right"></use></svg>
             </button>
         </form>
@@ -4447,13 +4447,13 @@ html[data-theme="dark"] .theme-toggle .icon-moon{display:none}
         <p class="foot">
             <span class="foot-lock">
                 <svg class="icon" aria-hidden="true"><use href="#i-shield"></use></svg>
-                仅限管理员访问
+                Acceso solo para administradores
             </span>
             <span class="foot-links">
-                <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="CM 技术交流群" title="CM 技术交流群">
+                <a class="foot-tg" href="https://t.me/CMLiussss" target="_blank" rel="noopener noreferrer" aria-label="Grupo de la comunidad CM" title="Grupo de la comunidad CM">
                     <svg class="icon icon-fill" aria-hidden="true"><use href="#i-telegram"></use></svg>
                 </a>
-                <a class="foot-version" id="foot-version" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" title="GitHub 项目地址">
+                <a class="foot-version" id="foot-version" href="https://github.com/willljp93/Warp.yaml" target="_blank" rel="noopener noreferrer" title="Dirección del proyecto en GitHub">
                     <svg class="icon" aria-hidden="true"><use href="#i-version"></use></svg>
                     <span class="foot-version-text" id="foot-version-text">v1.0.0</span>
                 </a>
@@ -4581,13 +4581,13 @@ function clearLoginFailures() {
  * @returns {Promise<Response>}
  */
 async function handleLogin(request, env, host, ua) {
-    if (request.method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+    if (request.method !== "POST") return json({ ok: false, error: "Usa POST" }, 405);
 
     const ip = request.headers.get("cf-connecting-ip") || "unknown";
 
     // 防爆破：先看失败次数（同步读内存，顺带惰性清理过期条目）
     if (readLoginFailures(ip) >= LOGIN_FAIL_LIMIT) {
-        return json({ ok: false, error: "尝试次数过多，请 10 分钟后再试" }, 429);
+        return json({ ok: false, error: "Demasiados intentos. Inténtalo de nuevo en 10 minutos." }, 429);
     }
 
     let payload = {};
@@ -4599,10 +4599,10 @@ async function handleLogin(request, env, host, ua) {
         // await request.json() 期间同 IP 的并发请求可能已经改过计数，这里重新取一次并判限。
         // 下面整段（取计数 → 判限 → 递增写回）没有任何 await，JS 单线程下不会被别的请求穿插。
         if (readLoginFailures(ip) >= LOGIN_FAIL_LIMIT) {
-            return json({ ok: false, error: "尝试次数过多，请 10 分钟后再试" }, 429);
+            return json({ ok: false, error: "Demasiados intentos. Inténtalo de nuevo en 10 minutos." }, 429);
         }
         recordLoginFailure(ip);
-        return json({ ok: false, error: "密码错误" }, 401);
+        return json({ ok: false, error: "Contraseña incorrecta" }, 401);
     }
 
     LOGIN_FAIL_STORE.delete(ip);
@@ -4720,8 +4720,8 @@ async function handleSub(env, url, ua, includeIpv6 = false) {
             body = 生成Shadowrocket订阅(wg, masque, endpoints, includeIpv6);
         } else {
             // YAML 订阅：并行取 VPN Gate 落地节点（库存 + 上游最新版合并）、在线端点配置与
-            // 链式落地节点（直读 KV）。三者都永不抛错：落地节点为空时「🏠 落地选择」只剩
-            // ["🚀 节点选择"]；resolveEndpoints 失败时回退内置 CFG.endpoints；链式节点读失败
+            // 链式落地节点（直读 KV）。三者都永不抛错：落地节点为空时「🏠 Selección de salida」只剩
+            // ["🚀 Selección de nodo"]；resolveEndpoints 失败时回退内置 CFG.endpoints；链式节点读失败
             // 按空列表处理。订阅照常 200。
             const [vpnGateNodes, endpoints, chainNodes] = await Promise.all([
                 loadVPNGatePool(env),
@@ -4786,15 +4786,15 @@ async function handleStats(env, method = "GET", ua = "") {
  *     source 只影响命名，不再决定是否跳过验证。
  * 订阅渲染：YAML 分支里渲染为 mihomo socks5 / http 节点（https => http + tls + skip-cert-verify +
  *   alpn: ["http/1.1"]，强制只协商 HTTP/1.1 以防客户端回落到 h2），
- *   均带 dialer-proxy: "🚀 节点选择"；按 KV 数组顺序（默认添加顺序，PATCH /api/chain 可重排）排在
- *   VPN Gate 节点之前进入「🏠 落地选择」分组。
+ *   均带 dialer-proxy: "🚀 Selección de nodo"；按 KV 数组顺序（默认添加顺序，PATCH /api/chain 可重排）排在
+ *   VPN Gate 节点之前进入「🏠 Selección de salida」分组。
  *   小火箭订阅不含链式节点。
  * ========================================================================== */
 
 const CHAIN_PROTOCOLS = ["socks5", "http", "https"];
 const CHAIN_SOURCE_CUSTOM = "custom";
 const CHAIN_SOURCE_CM = "cm";
-const CHAIN_DIALER_PROXY = "🚀 节点选择";
+const CHAIN_DIALER_PROXY = "🚀 Selección de nodo";
 /** 节点名最大长度（防止异常超长名称把订阅撑爆）。 */
 const CHAIN_NAME_MAX_LEN = 120;
 /** 校验 / 连接常量（沿用 demo/check socks5.js 的取值）。 */
@@ -4806,9 +4806,9 @@ const CHAIN_CHECK_TARGET_HOST = "www.iplocate.io";
 const CHAIN_CHECK_TARGET_PORT = 443;
 /** mihomo 内置策略组 / 保留名称（链式节点不得与之重名）。 */
 const CHAIN_RESERVED_NAMES = new Set([
-    "🚀 节点选择",
-    "⚡ 自动选择",
-    "🏠 落地选择",
+    "🚀 Selección de nodo",
+    "⚡ Selección automática",
+    "🏠 Selección de salida",
     "DIRECT",
     "REJECT",
     "GLOBAL",
@@ -4899,10 +4899,10 @@ function normalizeChainCredentials(usernameRaw, passwordRaw) {
     const username = typeof usernameRaw === "string" ? usernameRaw.trim() : "";
     const password = typeof passwordRaw === "string" ? passwordRaw : "";
     if ((username.length > 0) !== (password.length > 0)) {
-        return { ok: false, error: "用户名与密码必须同时填写或同时留空" };
+        return { ok: false, error: "Debes completar el usuario y la contraseña, o dejar ambos vacíos" };
     }
     if (username.length > 255 || password.length > 255) {
-        return { ok: false, error: "用户名或密码过长" };
+        return { ok: false, error: "El usuario o la contraseña son demasiado largos" };
     }
     return { ok: true, username, password };
 }
@@ -4914,16 +4914,16 @@ function normalizeChainCredentials(usernameRaw, passwordRaw) {
  */
 function parseChainProxyFields(payload) {
     if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
-        return { ok: false, error: "请求体必须是 JSON 对象" };
+        return { ok: false, error: "El cuerpo de la solicitud debe ser un objeto JSON" };
     }
     const protocol = parseChainProtocol(payload.protocol);
-    if (!protocol) return { ok: false, error: "protocol 必须是 socks5 / http / https 之一" };
+    if (!protocol) return { ok: false, error: "protocol debe ser socks5, http o https" };
     const host = normalizeChainHost(payload.host);
-    if (!host) return { ok: false, error: "host 不能为空，且必须是合法的 IP 或域名" };
+    if (!host) return { ok: false, error: "host no puede estar vacío y debe ser una IP o un dominio válido" };
     const port = parseChainPort(payload.port);
-    if (!port) return { ok: false, error: "port 必须是 1–65535 的整数" };
+    if (!port) return { ok: false, error: "port debe ser un número entero entre 1 y 65535" };
     const creds = normalizeChainCredentials(payload.username, payload.password);
-    if (!creds.ok) return { ok: false, error: creds.error || "用户名或密码非法" };
+    if (!creds.ok) return { ok: false, error: creds.error || "El usuario o la contraseña no son válidos" };
     return {
         ok: true,
         proxy: { protocol, host, port, username: creds.username || "", password: creds.password || "" },
@@ -4944,28 +4944,28 @@ function parseChainAddPayload(payload) {
     if (!base.ok) return base;
     const source = typeof payload.source === "string" ? payload.source.trim().toLowerCase() : "";
     if (source !== CHAIN_SOURCE_CUSTOM && source !== CHAIN_SOURCE_CM) {
-        return { ok: false, error: "source 必须是 custom 或 cm" };
+        return { ok: false, error: "source debe ser custom o cm" };
     }
     if (source === CHAIN_SOURCE_CUSTOM) {
         const rawName = typeof payload.name === "string" ? payload.name : "";
         const name = rawName.trim();
-        if (!name) return { ok: false, error: "节点名称不能为空" };
+        if (!name) return { ok: false, error: "El nombre del nodo no puede estar vacío" };
         if (name.length > CHAIN_NAME_MAX_LEN) {
-            return { ok: false, error: `节点名称不能超过 ${CHAIN_NAME_MAX_LEN} 个字符` };
+            return { ok: false, error: `El nombre del nodo no puede superar los ${CHAIN_NAME_MAX_LEN} caracteres` };
         }
         if (/[\u0000-\u001f\u007f]/.test(name)) {
-            return { ok: false, error: "节点名称不能包含换行或控制字符" };
+            return { ok: false, error: "El nombre del nodo no puede contener saltos de línea ni caracteres de control" };
         }
         return { ok: true, source, proxy: base.proxy, input: { ...base.proxy, name } };
     }
     const rawBaseName = typeof payload.baseName === "string" ? payload.baseName : "";
     const baseName = rawBaseName.trim();
-    if (!baseName) return { ok: false, error: "baseName 不能为空" };
+    if (!baseName) return { ok: false, error: "baseName no puede estar vacío" };
     if (/[\u0000-\u001f\u007f]/.test(baseName)) {
-        return { ok: false, error: "baseName 不能包含换行或控制字符" };
+        return { ok: false, error: "baseName no puede contener saltos de línea ni caracteres de control" };
     }
     if (baseName.length > CHAIN_NAME_MAX_LEN) {
-        return { ok: false, error: `baseName 不能超过 ${CHAIN_NAME_MAX_LEN} 个字符` };
+        return { ok: false, error: `baseName no puede superar los ${CHAIN_NAME_MAX_LEN} caracteres` };
     }
     return { ok: true, source, proxy: base.proxy, input: { ...base.proxy, baseName } };
 }
@@ -4977,13 +4977,13 @@ function parseChainAddPayload(payload) {
  */
 function chainNameShapeConflict(name) {
     const text = typeof name === "string" ? name.trim() : "";
-    if (!text) return "节点名称不能为空";
-    if (CHAIN_RESERVED_NAMES.has(text)) return `节点名称与 mihomo 保留名「${text}」冲突`;
+    if (!text) return "El nombre del nodo no puede estar vacío";
+    if (CHAIN_RESERVED_NAMES.has(text)) return `El nombre del nodo entra en conflicto con el nombre reservado de mihomo «${text}»`;
     if (text === PROTOCOL_AWG || text === PROTOCOL_H2 || text === PROTOCOL_H3 || CHAIN_WARP_NAME_RE.test(text)) {
-        return "节点名称与 WARP 节点命名规则冲突（不得为 <协议>-<序号> 形态）";
+        return "El nombre del nodo entra en conflicto con la regla de nombres de nodos WARP (no puede tener la forma <protocolo>-<número>)";
     }
     if (CHAIN_VPNGATE_NAME_RE.test(text)) {
-        return "节点名称与 VPN Gate 落地节点命名规则冲突（不得以 -住宅-序号 / -机房-序号 结尾）";
+        return "El nombre del nodo entra en conflicto con la regla de nombres de nodos de salida de VPN Gate (no puede terminar en -住宅-<número> ni en -机房-<número>)";
     }
     return "";
 }
@@ -5001,7 +5001,7 @@ function chainNameConflictReason(name, nodes) {
     const list = Array.isArray(nodes) ? nodes : [];
     for (const node of list) {
         if (node && typeof node.name === "string" && node.name === text) {
-            return `节点名称「${text}」已存在`;
+            return `Ya existe un nodo llamado «${text}»`;
         }
     }
     return "";
@@ -5159,22 +5159,22 @@ async function readChainNodes(env) {
  * @returns {Promise<{ok: boolean, nodes?: object[], error?: string}>}
  */
 async function loadChainNodesForWrite(env) {
-    if (!env || !env.KV) return { ok: false, error: "未绑定 KV 命名空间" };
+    if (!env || !env.KV) return { ok: false, error: "El espacio de nombres KV no está vinculado" };
     let raw = null;
     try {
         raw = await env.KV.get(KV_CHAIN);
     } catch {
-        return { ok: false, error: "读取链式节点失败，请稍后重试" };
+        return { ok: false, error: "No se pudieron leer los nodos en cadena. Inténtalo de nuevo más tarde." };
     }
     if (raw === null || raw === undefined) return { ok: true, nodes: [] };
     let parsed = null;
     try {
         parsed = JSON.parse(raw);
     } catch {
-        return { ok: false, error: "链式节点数据已损坏（JSON 无法解析），已拒绝写入以免覆盖存量" };
+        return { ok: false, error: "Los datos de los nodos en cadena están dañados (no se pudo interpretar el JSON); se rechazó la escritura para no sobrescribir los datos existentes" };
     }
     if (!Array.isArray(parsed)) {
-        return { ok: false, error: "链式节点数据格式非法（不是数组），已拒绝写入以免覆盖存量" };
+        return { ok: false, error: "El formato de los datos de los nodos en cadena no es válido (no es una lista); se rechazó la escritura para no sobrescribir los datos existentes" };
     }
     const nodes = [];
     for (let i = 0; i < parsed.length; i += 1) {
@@ -5182,7 +5182,7 @@ async function loadChainNodesForWrite(env) {
         if (!node) {
             return {
                 ok: false,
-                error: `链式节点数据存在损坏条目（第 ${i + 1} 条），已拒绝写入以免丢失存量；请先在 KV 中修复 ${KV_CHAIN}`,
+                error: `Los datos de los nodos en cadena tienen una entrada dañada (la n.º ${i + 1}); se rechazó la escritura para no perder datos. Primero repara ${KV_CHAIN} en KV.`,
             };
         }
         nodes.push(node);
@@ -5512,7 +5512,7 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
         return out;
     };
     try {
-        await withChainTimeout(socket.opened, CHAIN_CONNECT_TIMEOUT_MS, "SOCKS5 proxy connection timed out");
+        await withChainTimeout(socket.opened, CHAIN_CONNECT_TIMEOUT_MS, "Se agotó el tiempo de espera al conectar con el proxy SOCKS5");
         const hasAuth = Boolean(proxy.username) && Boolean(proxy.password);
         const authMethods = hasAuth
             ? new Uint8Array([0x05, 0x02, 0x00, 0x02])
@@ -5521,32 +5521,32 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
 
         const methodReply = await readExact(
             2,
-            "SOCKS5 authentication negotiation timed out",
-            "SOCKS5 method selection failed",
+            "Se agotó el tiempo de espera en la negociación de autenticación SOCKS5",
+            "Falló la selección del método SOCKS5",
         );
-        if (methodReply[0] !== 0x05) throw new Error("SOCKS5 method selection failed");
+        if (methodReply[0] !== 0x05) throw new Error("Falló la selección del método SOCKS5");
         const selectedMethod = methodReply[1];
 
         if (selectedMethod === 0x02) {
-            if (!hasAuth) throw new Error("SOCKS5 requires authentication");
+            if (!hasAuth) throw new Error("El proxy SOCKS5 requiere autenticación");
             const userBytes = textEncoder.encode(proxy.username);
             const passBytes = textEncoder.encode(proxy.password);
             if (userBytes.byteLength > 255 || passBytes.byteLength > 255) {
-                throw new Error("SOCKS5 username/password is too long");
+                throw new Error("El usuario o la contraseña de SOCKS5 son demasiado largos");
             }
             await writer.write(new Uint8Array([0x01, userBytes.length, ...userBytes, passBytes.length, ...passBytes]));
             const authReply = await readExact(
                 2,
-                "SOCKS5 username/password authentication timed out",
-                "SOCKS5 authentication failed",
+                "Se agotó el tiempo de espera en la autenticación SOCKS5 con usuario y contraseña",
+                "La autenticación SOCKS5 falló",
             );
-            if (authReply[1] !== 0x00) throw new Error("SOCKS5 authentication failed");
+            if (authReply[1] !== 0x00) throw new Error("La autenticación SOCKS5 falló");
         } else if (selectedMethod !== 0x00) {
-            throw new Error(`SOCKS5 unsupported auth method: ${selectedMethod}`);
+            throw new Error(`Método de autenticación SOCKS5 no compatible: ${selectedMethod}`);
         }
 
         const hostBytes = textEncoder.encode(targetHost);
-        if (hostBytes.byteLength > 255) throw new Error("Target hostname is too long for SOCKS5");
+        if (hostBytes.byteLength > 255) throw new Error("El nombre de host de destino es demasiado largo para SOCKS5");
         const connectPacket = new Uint8Array([
             0x05, 0x01, 0x00, 0x03, hostBytes.length, ...hostBytes, targetPort >> 8, targetPort & 0xff,
         ]);
@@ -5555,11 +5555,11 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
         // CONNECT 应答：VER REP RSV ATYP + BND.ADDR + BND.PORT，按 ATYP 决定后续长度
         const connectHead = await readExact(
             4,
-            "SOCKS5 CONNECT timed out",
-            "SOCKS5 connection failed: closed",
+            "Se agotó el tiempo de espera del CONNECT de SOCKS5",
+            "La conexión SOCKS5 falló: se cerró",
         );
-        if (connectHead[0] !== 0x05) throw new Error("SOCKS5 connection failed: invalid reply version");
-        if (connectHead[1] !== 0x00) throw new Error(`SOCKS5 connection failed: ${connectHead[1]}`);
+        if (connectHead[0] !== 0x05) throw new Error("La conexión SOCKS5 falló: versión de respuesta no válida");
+        if (connectHead[1] !== 0x00) throw new Error(`La conexión SOCKS5 falló: ${connectHead[1]}`);
         const addressType = connectHead[3];
         let remainder = 0;
         if (addressType === 0x01) {
@@ -5569,15 +5569,15 @@ async function chainSocks5Connect(proxy, targetHost, targetPort) {
         } else if (addressType === 0x03) {
             const lengthByte = await readExact(
                 1,
-                "SOCKS5 CONNECT timed out",
-                "SOCKS5 connection failed: closed",
+                "Se agotó el tiempo de espera del CONNECT de SOCKS5",
+                "La conexión SOCKS5 falló: se cerró",
             );
             remainder = lengthByte[0] + 2;         // DOMAIN + PORT
         } else {
-            throw new Error(`SOCKS5 connection failed: unsupported address type ${addressType}`);
+            throw new Error(`La conexión SOCKS5 falló: tipo de dirección no compatible ${addressType}`);
         }
         if (remainder > 0) {
-            await readExact(remainder, "SOCKS5 CONNECT timed out", "SOCKS5 connection failed: closed");
+            await readExact(remainder, "Se agotó el tiempo de espera del CONNECT de SOCKS5", "La conexión SOCKS5 falló: se cerró");
         }
 
         writer.releaseLock();
@@ -5641,7 +5641,7 @@ async function chainHttpConnect(proxy, targetHost, targetPort, secureProxy = fal
     const writer = socket.writable.getWriter();
     const reader = socket.readable.getReader();
     try {
-        await withChainTimeout(socket.opened, CHAIN_CONNECT_TIMEOUT_MS, `${label} proxy connection timed out`);
+        await withChainTimeout(socket.opened, CHAIN_CONNECT_TIMEOUT_MS, `Se agotó el tiempo de espera al conectar con el proxy ${label}`);
         const auth = chainBasicAuthHeader(proxy);
         const request = `CONNECT ${targetHost}:${targetPort} HTTP/1.1\r\nHost: ${targetHost}:${targetPort}\r\n${auth}User-Agent: Mozilla/5.0\r\nProxy-Connection: keep-alive\r\nConnection: keep-alive\r\n\r\n`;
         await writer.write(textEncoder.encode(request));
@@ -5653,19 +5653,19 @@ async function chainHttpConnect(proxy, targetHost, targetPort, secureProxy = fal
             const { done, value } = await withChainTimeout(
                 reader.read(),
                 CHAIN_CONNECT_TIMEOUT_MS,
-                `${label} proxy CONNECT response timed out`,
+                `Se agotó el tiempo de espera de la respuesta CONNECT del proxy ${label}`,
             );
-            if (done || !value) throw new Error(`${label} proxy closed before returning CONNECT response`);
+            if (done || !value) throw new Error(`El proxy ${label} se cerró antes de devolver la respuesta CONNECT`);
             responseBuffer = concatBytes(responseBuffer, value);
             headerEndIndex = indexOfHeaderEnd(responseBuffer);
         }
 
-        if (headerEndIndex === -1) throw new Error("Proxy CONNECT response headers are too large or invalid");
+        if (headerEndIndex === -1) throw new Error("Los encabezados de la respuesta CONNECT del proxy son demasiado grandes o no son válidos");
         const statusLine = textDecoder.decode(responseBuffer.slice(0, headerEndIndex)).split("\r\n")[0] || "";
         const statusMatch = statusLine.match(/HTTP\/\d(?:\.\d)?\s+(\d+)/i);
         const statusCode = statusMatch ? Number(statusMatch[1]) : NaN;
         if (!Number.isFinite(statusCode) || statusCode < 200 || statusCode >= 300) {
-            throw new Error(`CONNECT failed: ${statusLine || statusCode}`);
+            throw new Error(`El CONNECT falló: ${statusLine || statusCode}`);
         }
 
         reader.releaseLock();
@@ -5727,14 +5727,14 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
     const openProxyTls = async (allowChacha) => {
         const proxySocket = connect({ hostname: proxyHost, port: proxy.port });
         try {
-            await withChainTimeout(proxySocket.opened, CHAIN_CONNECT_TIMEOUT_MS, "HTTPS proxy TCP connection timed out");
+            await withChainTimeout(proxySocket.opened, CHAIN_CONNECT_TIMEOUT_MS, "Se agotó el tiempo de espera de la conexión TCP con el proxy HTTPS");
             const socket = new TlsClient(proxySocket, {
                 serverName: tlsServerName,
                 timeout: CHAIN_READ_TIMEOUT_MS,
                 allowChacha,
                 insecure: true,
             });
-            await withChainTimeout(socket.handshake(), CHAIN_CHECK_TIMEOUT_MS, "HTTPS proxy TLS handshake timed out");
+            await withChainTimeout(socket.handshake(), CHAIN_CHECK_TIMEOUT_MS, "Se agotó el tiempo de espera del handshake TLS con el proxy HTTPS");
             return socket;
         } catch (error) {
             try { proxySocket.close(); } catch { /* 忽略 */ }
@@ -5758,18 +5758,18 @@ async function chainHttpsConnect(proxy, targetHost, targetPort) {
         let responseBuffer = new Uint8Array(0);
         let headerEndIndex = -1;
         while (headerEndIndex === -1 && responseBuffer.byteLength < 8192) {
-            const value = await withChainTimeout(tlsSocket.read(), CHAIN_CONNECT_TIMEOUT_MS, "HTTPS proxy CONNECT response timed out");
-            if (!value) throw new Error("HTTPS proxy closed before returning CONNECT response");
+            const value = await withChainTimeout(tlsSocket.read(), CHAIN_CONNECT_TIMEOUT_MS, "Se agotó el tiempo de espera de la respuesta CONNECT del proxy HTTPS");
+            if (!value) throw new Error("El proxy HTTPS se cerró antes de devolver la respuesta CONNECT");
             responseBuffer = concatBytes(responseBuffer, value);
             headerEndIndex = indexOfHeaderEnd(responseBuffer);
         }
 
-        if (headerEndIndex === -1) throw new Error("Proxy CONNECT response headers are too large or invalid");
+        if (headerEndIndex === -1) throw new Error("Los encabezados de la respuesta CONNECT del proxy son demasiado grandes o no son válidos");
         const statusLine = textDecoder.decode(responseBuffer.slice(0, headerEndIndex)).split("\r\n")[0] || "";
         const statusMatch = statusLine.match(/HTTP\/\d(?:\.\d)?\s+(\d+)/i);
         const statusCode = statusMatch ? Number(statusMatch[1]) : NaN;
         if (!Number.isFinite(statusCode) || statusCode < 200 || statusCode >= 300) {
-            throw new Error(`CONNECT failed: ${statusLine || statusCode}`);
+            throw new Error(`El CONNECT falló: ${statusLine || statusCode}`);
         }
 
         const bufferedData = responseBuffer.byteLength > headerEndIndex
@@ -5853,7 +5853,7 @@ function chainCheckErrorText(error) {
     if (error && typeof error.message === "string") text = error.message;
     else if (error !== undefined && error !== null) text = String(error);
     text = text.replace(/[\u0000-\u001f\u007f]+/g, " ").trim();
-    if (!text) text = "Proxy check failed";
+    if (!text) text = "La verificación del proxy falló";
     return text.length > 180 ? `${text.slice(0, 180)}...` : text;
 }
 
@@ -5873,7 +5873,7 @@ async function checkChainProxy(proxy) {
         else if (proxy.protocol === "http") tunnelPromise = chainHttpConnect(proxy, CHAIN_CHECK_TARGET_HOST, CHAIN_CHECK_TARGET_PORT, false);
         else tunnelPromise = chainHttpsConnect(proxy, CHAIN_CHECK_TARGET_HOST, CHAIN_CHECK_TARGET_PORT);
 
-        tunnel = await withChainTimeout(tunnelPromise, CHAIN_CHECK_TIMEOUT_MS, "Proxy connection timed out");
+        tunnel = await withChainTimeout(tunnelPromise, CHAIN_CHECK_TIMEOUT_MS, "Se agotó el tiempo de espera al conectar con el proxy");
         const tlsSocket = new TlsClient(tunnel, {
             serverName: CHAIN_CHECK_TARGET_HOST,
             timeout: CHAIN_READ_TIMEOUT_MS,
@@ -5881,7 +5881,7 @@ async function checkChainProxy(proxy) {
         });
         let summary = null;
         try {
-            await withChainTimeout(tlsSocket.handshake(), CHAIN_CHECK_TIMEOUT_MS, "Target TLS handshake timed out");
+            await withChainTimeout(tlsSocket.handshake(), CHAIN_CHECK_TIMEOUT_MS, "Se agotó el tiempo de espera del handshake TLS con el destino");
             await tlsSocket.write(textEncoder.encode([
                 "GET /api/lookup HTTP/1.1",
                 `Host: ${CHAIN_CHECK_TARGET_HOST}`,
@@ -5894,7 +5894,7 @@ async function checkChainProxy(proxy) {
 
             let responseBuffer = new Uint8Array(0);
             while (responseBuffer.byteLength < CHAIN_MAX_RESPONSE_BYTES) {
-                const value = await withChainTimeout(tlsSocket.read(), CHAIN_READ_TIMEOUT_MS, "Reading target response timed out");
+                const value = await withChainTimeout(tlsSocket.read(), CHAIN_READ_TIMEOUT_MS, "Se agotó el tiempo de espera al leer la respuesta del destino");
                 if (!value) break;
                 if (!value.byteLength) continue;
                 responseBuffer = concatBytes(responseBuffer, value);
@@ -5910,16 +5910,16 @@ async function checkChainProxy(proxy) {
                     break;
                 }
             }
-            if (!responseBuffer.byteLength) throw new Error("Target returned no data");
+            if (!responseBuffer.byteLength) throw new Error("El destino no devolvió datos");
 
             const headerEndIndex = indexOfHeaderEnd(responseBuffer);
-            if (headerEndIndex === -1) throw new Error("Invalid target response headers");
+            if (headerEndIndex === -1) throw new Error("Los encabezados de respuesta del destino no son válidos");
             const headerText = textDecoder.decode(responseBuffer.slice(0, headerEndIndex));
             const statusLine = headerText.split("\r\n")[0] || "";
             const statusMatch = statusLine.match(/HTTP\/\d(?:\.\d)?\s+(\d+)/i);
             const statusCode = statusMatch ? Number(statusMatch[1]) : NaN;
             if (!Number.isFinite(statusCode) || statusCode < 200 || statusCode >= 300) {
-                throw new Error(`Target /api/lookup request failed: ${statusLine || "invalid status"}`);
+                throw new Error(`La solicitud a /api/lookup del destino falló: ${statusLine || "estado no válido"}`);
             }
 
             let bodyBytes = responseBuffer.slice(headerEndIndex);
@@ -5948,10 +5948,10 @@ async function checkChainProxy(proxy) {
             try {
                 exit = JSON.parse(bodyText.trim());
             } catch {
-                throw new Error("Target /api/lookup did not return valid JSON");
+                throw new Error("El /api/lookup del destino no devolvió un JSON válido");
             }
             summary = chainExitSummary(exit);
-            if (!summary.ip) throw new Error("Target /api/lookup returned no IP address");
+            if (!summary.ip) throw new Error("El /api/lookup del destino no devolvió ninguna dirección IP");
         } finally {
             try { tlsSocket.close(); } catch { /* 忽略 */ }
         }
@@ -5998,7 +5998,7 @@ async function handleChainCheck(env, request) {
     try {
         payload = await request.json();
     } catch {
-        return json({ ok: false, error: "请求体必须是 JSON" }, 400);
+        return json({ ok: false, error: "El cuerpo de la solicitud debe ser JSON" }, 400);
     }
     const parsed = parseChainProxyFields(payload);
     if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
@@ -6035,7 +6035,7 @@ async function handleChainAdd(env, request) {
     try {
         payload = await request.json();
     } catch {
-        return json({ ok: false, error: "请求体必须是 JSON" }, 400);
+        return json({ ok: false, error: "El cuerpo de la solicitud debe ser JSON" }, 400);
     }
     const parsed = parseChainAddPayload(payload);
     if (!parsed.ok) return json({ ok: false, error: parsed.error }, 400);
@@ -6046,16 +6046,16 @@ async function handleChainAdd(env, request) {
     // 轻量预检：能立刻判定的冲突不必等 12 秒的代理验证；
     // 同时先用写路径读取确认 KV 可读且数据合法（读失败 / 损坏时直接 500，绝不当空列表覆盖存量）
     const snapshotLoad = await loadChainNodesForWrite(env);
-    if (!snapshotLoad.ok) return json({ ok: false, error: snapshotLoad.error || "读取链式节点失败" }, 500);
+    if (!snapshotLoad.ok) return json({ ok: false, error: snapshotLoad.error || "No se pudieron leer los nodos en cadena" }, 500);
     const snapshot = snapshotLoad.nodes;
     if (findDuplicateChainNode(snapshot, proxy)) {
-        return json({ ok: false, code: "DUPLICATE_PROXY", error: "该代理已存在（协议、地址、端口、用户名均相同）" }, 409);
+        return json({ ok: false, code: "DUPLICATE_PROXY", error: "Ese proxy ya existe (mismo protocolo, dirección, puerto y usuario)" }, 409);
     }
     if (isCustom) {
         const conflict = chainNameConflictReason(input.name, snapshot);
         if (conflict) return json({ ok: false, code: "NAME_CONFLICT", error: conflict }, 409);
     } else if (chainNameShapeConflict(`${input.baseName}-1`)) {
-        return json({ ok: false, code: "NAME_CONFLICT", error: "baseName 展开后的名称与保留命名规则冲突" }, 409);
+        return json({ ok: false, code: "NAME_CONFLICT", error: "El nombre generado a partir de baseName entra en conflicto con una regla de nombres reservados" }, 409);
     }
 
     // 添加前验证：只有服务端签发且仍在有效期内的 verifyToken 才能免重复验证；
@@ -6071,7 +6071,7 @@ async function handleChainAdd(env, request) {
             return json({
                 ok: false,
                 code: "CHECK_FAILED",
-                error: `代理验证未通过：${check.error || "未知原因"}`,
+                error: `La verificación del proxy no pasó: ${check.error || "motivo desconocido"}`,
             }, 400);
         }
     }
@@ -6079,10 +6079,10 @@ async function handleChainAdd(env, request) {
     // 临界区：重读 KV → 定名 / 查重 → 写入（同一 isolate 内串行，避免并发重名或覆盖）
     return await withChainLock(async () => {
         const loaded = await loadChainNodesForWrite(env);
-        if (!loaded.ok) return json({ ok: false, error: loaded.error || "读取链式节点失败" }, 500);
+        if (!loaded.ok) return json({ ok: false, error: loaded.error || "No se pudieron leer los nodos en cadena" }, 500);
         const nodes = loaded.nodes;
         if (findDuplicateChainNode(nodes, proxy)) {
-            return json({ ok: false, code: "DUPLICATE_PROXY", error: "该代理已存在（协议、地址、端口、用户名均相同）" }, 409);
+            return json({ ok: false, code: "DUPLICATE_PROXY", error: "Ese proxy ya existe (mismo protocolo, dirección, puerto y usuario)" }, 409);
         }
         let name = "";
         if (isCustom) {
@@ -6091,11 +6091,11 @@ async function handleChainAdd(env, request) {
             name = input.name;
         } else {
             if (chainNameShapeConflict(`${input.baseName}-1`)) {
-                return json({ ok: false, code: "NAME_CONFLICT", error: "baseName 展开后的名称与保留命名规则冲突" }, 409);
+                return json({ ok: false, code: "NAME_CONFLICT", error: "El nombre generado a partir de baseName entra en conflicto con una regla de nombres reservados" }, 409);
             }
             name = nextChainNodeName(nodes, input.baseName);
             if (!name) {
-                return json({ ok: false, code: "NAME_CONFLICT", error: "无法分配唯一节点名称（名称过长或与保留命名冲突）" }, 409);
+                return json({ ok: false, code: "NAME_CONFLICT", error: "No se pudo asignar un nombre único al nodo (nombre demasiado largo o conflicto con un nombre reservado)" }, 409);
             }
         }
         const node = {
@@ -6111,7 +6111,7 @@ async function handleChainAdd(env, request) {
         };
         nodes.push(node);
         const saved = await writeChainNodes(env, nodes);
-        if (!saved) return json({ ok: false, error: "写入 KV 失败" }, 500);
+        if (!saved) return json({ ok: false, error: "No se pudo escribir en KV" }, 500);
         return json({ ok: true, node }, 200);
     });
 }
@@ -6124,23 +6124,23 @@ async function handleChainAdd(env, request) {
  */
 async function handleChainDelete(env, url) {
     const id = String(url.searchParams.get("id") || "").trim();
-    if (!id) return json({ ok: false, error: "缺少 id 参数" }, 400);
+    if (!id) return json({ ok: false, error: "Falta el parámetro id" }, 400);
     return await withChainLock(async () => {
         const loaded = await loadChainNodesForWrite(env);
-        if (!loaded.ok) return json({ ok: false, error: loaded.error || "读取链式节点失败" }, 500);
+        if (!loaded.ok) return json({ ok: false, error: loaded.error || "No se pudieron leer los nodos en cadena" }, 500);
         const nodes = loaded.nodes;
         const index = nodes.findIndex((node) => node.id === id);
-        if (index < 0) return json({ ok: false, error: "节点不存在" }, 404);
+        if (index < 0) return json({ ok: false, error: "El nodo no existe" }, 404);
         nodes.splice(index, 1);
         const saved = await writeChainNodes(env, nodes);
-        if (!saved) return json({ ok: false, error: "写入 KV 失败" }, 500);
+        if (!saved) return json({ ok: false, error: "No se pudo escribir en KV" }, 500);
         return json({ ok: true });
     });
 }
 
 /**
  * PATCH /api/chain：按 `{order: [id, ...]}` 重排全部链式落地节点（写回 KV 数组顺序，
- * 订阅 YAML 直接按该顺序渲染 proxies 与「🏠 落地选择」）。
+ * 订阅 YAML 直接按该顺序渲染 proxies 与「🏠 Selección de salida」）。
  * 校验：请求体必须是 JSON；`order` 必须是非空字符串数组、无重复，且与当前 KV 中的
  * 全部节点 id 集合完全一致（缺失 / 多余 / 未知 id 一律 409 `ORDER_MISMATCH`，不写 KV）。
  * 写路径同样走 isolate 互斥队列 + 写路径读取：KV 读失败或已有数据损坏返回 500 且不覆盖存量。
@@ -6154,26 +6154,26 @@ async function handleChainReorder(env, request) {
     try {
         payload = await request.json();
     } catch {
-        return json({ ok: false, code: "INVALID_ORDER", error: "请求体必须是 JSON" }, 400);
+        return json({ ok: false, code: "INVALID_ORDER", error: "El cuerpo de la solicitud debe ser JSON" }, 400);
     }
     if (!payload || typeof payload !== "object" || !Array.isArray(payload.order)) {
-        return json({ ok: false, code: "INVALID_ORDER", error: "order 必须是节点 id 数组" }, 400);
+        return json({ ok: false, code: "INVALID_ORDER", error: "order debe ser una lista de id de nodos" }, 400);
     }
     const order = payload.order;
     for (const rawId of order) {
         if (typeof rawId !== "string" || rawId.trim() === "") {
-            return json({ ok: false, code: "INVALID_ORDER", error: "order 只能包含非空的节点 id 字符串" }, 400);
+            return json({ ok: false, code: "INVALID_ORDER", error: "order solo puede contener id de nodos como textos no vacíos" }, 400);
         }
     }
     return await withChainLock(async () => {
         const loaded = await loadChainNodesForWrite(env);
-        if (!loaded.ok) return json({ ok: false, error: loaded.error || "读取链式节点失败" }, 500);
+        if (!loaded.ok) return json({ ok: false, error: loaded.error || "No se pudieron leer los nodos en cadena" }, 500);
         const nodes = loaded.nodes;
         const byId = new Map();
         for (const node of nodes) {
             if (byId.has(node.id)) {
                 // KV 里出现重复 id（脏数据）：拒绝重排，避免丢掉其中一条或覆盖存量
-                return json({ ok: false, code: "ORDER_MISMATCH", error: "链式节点数据存在重复 id，已拒绝重排" }, 500);
+                return json({ ok: false, code: "ORDER_MISMATCH", error: "Los datos de los nodos en cadena tienen id duplicados; se rechazó el reordenamiento" }, 500);
             }
             byId.set(node.id, node);
         }
@@ -6181,27 +6181,27 @@ async function handleChainReorder(env, request) {
             return json({
                 ok: false,
                 code: "ORDER_MISMATCH",
-                error: `order 必须包含当前全部链式节点 id（期望 ${nodes.length} 个，实际 ${order.length} 个）`,
+                error: `order debe incluir todos los id actuales de los nodos en cadena (se esperaban ${nodes.length} y llegaron ${order.length})`,
             }, 409);
         }
         const seen = new Set();
         const next = [];
         for (const id of order) {
             if (seen.has(id)) {
-                return json({ ok: false, code: "ORDER_MISMATCH", error: "order 中存在重复 id" }, 409);
+                return json({ ok: false, code: "ORDER_MISMATCH", error: "order contiene id duplicados" }, 409);
             }
             const node = byId.get(id);
             if (!node) {
-                return json({ ok: false, code: "ORDER_MISMATCH", error: "order 包含未知的节点 id" }, 409);
+                return json({ ok: false, code: "ORDER_MISMATCH", error: "order contiene un id de nodo desconocido" }, 409);
             }
             seen.add(id);
             next.push(node);
         }
         if (next.length !== nodes.length) {
-            return json({ ok: false, code: "ORDER_MISMATCH", error: "order 与现有节点集合不一致" }, 409);
+            return json({ ok: false, code: "ORDER_MISMATCH", error: "order no coincide con el conjunto actual de nodos" }, 409);
         }
         const saved = await writeChainNodes(env, next);
-        if (!saved) return json({ ok: false, error: "写入 KV 失败" }, 500);
+        if (!saved) return json({ ok: false, error: "No se pudo escribir en KV" }, 500);
         return json({ ok: true, nodes: next }, 200);
     });
 }
@@ -7388,7 +7388,7 @@ export default {
 
         try {
             if (pathname === "/version") {
-                if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
+                if (method !== "GET") return json({ ok: false, error: "Usa GET" }, 405);
                 return new Response(JSON.stringify({ Version: Version + "." + Number(String(Build).replace(/\D+/g, '')) }), { status: 200, headers: { 'Content-Type': 'application/json;charset=utf-8' } });
             }
 
@@ -7400,13 +7400,13 @@ export default {
 
             /* ---- 公开统计：免鉴权、不读 KV（必须排在 /api 前缀鉴权块之前） ---- */
             if (pathname === "/stats" || pathname === "/api/stats") {
-                if (method !== "GET" && method !== "HEAD") return text("请用 GET", 405);
+                if (method !== "GET" && method !== "HEAD") return text("Usa GET", 405);
                 return await handleStats(env, method, ua);
             }
 
             /* ---- 登录页 / ---- */
             if (pathname === "/" || pathname === "/index.html") {
-                if (method !== "GET" && method !== "HEAD") return text("请用 GET", 405);
+                if (method !== "GET" && method !== "HEAD") return text("Usa GET", 405);
                 // 已持有有效会话（Cookie / X-Auth-Key / Bearer 任一）时直接进面板，不再重复输入密码。
                 // 未配置 ADMIN（或 env 缺失）时没人能通过鉴权，照常展示登录页。
                 if (env && env.ADMIN && await requireAuth(request, env, host, ua)) {
@@ -7431,13 +7431,13 @@ export default {
 
             /* ---- /admin：先鉴权，再重定向到 /admin/ ---- */
             if (pathname === "/admin" || pathname.startsWith("/admin/")) {
-                if (!env || !env.ADMIN) return text("未配置 ADMIN", 503);
+                if (!env || !env.ADMIN) return text("ADMIN no está configurado", 503);
                 if (!await requireAuth(request, env, host, ua)) {
                     const accept = request.headers.get("accept") || "";
                     if (accept.includes("text/html")) {
                         return new Response(null, { status: 302, headers: { location: "/" } });
                     }
-                    return text("未授权", 401);
+                    return text("No autorizado", 401);
                 }
                 if (pathname === "/admin") {
                     return new Response(null, { status: 301, headers: { location: "/admin/" } });
@@ -7447,43 +7447,43 @@ export default {
 
             /* ---- /api 前缀 ---- */
             if (pathname === "/api" || pathname.startsWith("/api/")) {
-                if (!env || !env.ADMIN) return json({ ok: false, error: "未配置 ADMIN" }, 503);
-                if (!env.KV) return json({ ok: false, error: "未绑定 KV 命名空间" }, 500);
+                if (!env || !env.ADMIN) return json({ ok: false, error: "ADMIN no está configurado" }, 503);
+                if (!env.KV) return json({ ok: false, error: "El espacio de nombres KV no está vinculado" }, 500);
 
                 if (pathname === "/api/login") {
                     return await handleLogin(request, env, host, ua);
                 }
 
                 if (!await requireAuth(request, env, host, ua)) {
-                    return json({ ok: false, error: "未授权" }, 401);
+                    return json({ ok: false, error: "No autorizado" }, 401);
                 }
 
                 if (pathname === "/api/logout") {
-                    if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                    if (method !== "POST") return json({ ok: false, error: "Usa POST" }, 405);
                     return handleLogout();
                 }
                 if (pathname === "/api/status") {
-                    if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
+                    if (method !== "GET") return json({ ok: false, error: "Usa GET" }, 405);
                     return await handleStatus(env, url, host, ua);
                 }
                 if (pathname === "/api/subtoken") {
-                    if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
+                    if (method !== "GET") return json({ ok: false, error: "Usa GET" }, 405);
                     return await handleSubToken(env, url, host, ua);
                 }
                 if (pathname === "/api/subtoken/reset") {
-                    if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                    if (method !== "POST") return json({ ok: false, error: "Usa POST" }, 405);
                     return await handleSubTokenReset(env, url, host, ua);
                 }
                 if (pathname === "/api/reg") {
-                    if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                    if (method !== "POST") return json({ ok: false, error: "Usa POST" }, 405);
                     return await handleReg(env, request);
                 }
                 if (pathname === "/api/keys") {
-                    if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
+                    if (method !== "GET") return json({ ok: false, error: "Usa GET" }, 405);
                     return await handleKeys(env);
                 }
                 if (pathname === "/api/check") {
-                    if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                    if (method !== "POST") return json({ ok: false, error: "Usa POST" }, 405);
                     return await handleChainCheck(env, request);
                 }
                 if (pathname === "/api/chain") {
@@ -7491,9 +7491,9 @@ export default {
                     if (method === "POST") return await handleChainAdd(env, request);
                     if (method === "PATCH") return await handleChainReorder(env, request);
                     if (method === "DELETE") return await handleChainDelete(env, url);
-                    return json({ ok: false, error: "请用 GET / POST / PATCH / DELETE" }, 405);
+                    return json({ ok: false, error: "Usa GET / POST / PATCH / DELETE" }, 405);
                 }
-                return json({ ok: false, error: "未知接口" }, 404);
+                return json({ ok: false, error: "Ruta de API desconocida" }, 404);
             }
 
             /* ---- 其余 ---- */
@@ -7502,7 +7502,7 @@ export default {
             if (e && e.code === "RATE_LIMITED") {
                 return json({ ok: false, error: errText(e) }, 429);
             }
-            return json({ ok: false, error: `内部错误：${errText(e)}` }, 500);
+            return json({ ok: false, error: `Error interno: ${errText(e)}` }, 500);
         }
     },
 };
