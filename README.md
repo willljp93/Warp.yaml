@@ -1,6 +1,6 @@
 # Warp.yaml — tu WARP como suscripción
 
-Versión endurecida y adaptada para William del proyecto
+Versión endurecida y adaptada
 [CMToolbox/Warp.yaml](https://github.com/CMToolbox/Warp.yaml).
 
 Convierte **Cloudflare WARP** en una suscripción para clientes tipo
@@ -78,8 +78,7 @@ identidad WARP pueden pelearse.
 
 La plantilla original venía pensada para China (DNS de Alibaba/Tencent,
 dominios de China directos, bloqueo de anuncios). Está adaptada a tu
-uso: datos móviles de ETECSA en Cuba, o casa con salida NordVPN EE. UU.
-en el router.
+uso: datos móviles de ETECSA en Cuba, o casa con salida VPN en el router.
 
 - **DNS cifrado de Cloudflare y Google** (`1.1.1.1`, `8.8.8.8`), viajando
   por WARP. Nada de DNS de China.
@@ -91,7 +90,7 @@ en el router.
 - **Selección automática tranquila:** prueba cada 5 minutos contra
   Cloudflare, sin saltar de nodo a cada rato.
 - **MTU 1280:** conservador, bueno para datos móviles y para ir encima
-  del NordVPN de casa.
+  del VPN de casa.
 
 ## Seguridad
 
